@@ -4,6 +4,7 @@
 
 - [产品需求文档（v1）](docs/requirements.md)
 - [整体 UI 设计规范](docs/ui-design.md)
+- [应用图标说明](docs/app-icon.md)
 - [交互式 UI 原型](docs/ui-prototype.html)
 
-项目已包含提取自 VS Code 预览效果的 [CSS](assets/markdown-preview.css) 与 [JavaScript](assets/markdown-preview.js)。当前已完成首版需求定稿与整体 UI 设计。
+项目已包含提取自 VS Code 预览效果的 [CSS](assets/markdown-preview.css) 与 [JavaScript](assets/markdown-preview.js)。已完成首版 Android / macOS 应用实现，并启用自定义 **A2 正方折角 M↓** 应用图标（可通过 `python3 scripts/generate_app_icons.py` 重新导出）。
