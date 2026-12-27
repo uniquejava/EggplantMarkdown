@@ -428,7 +428,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     : null,
                 endDrawer: !phone && !wide && !reader.isSource
                     ? Drawer(
-                        width: 280,
+                        width: 310,
                         shape: const RoundedRectangleBorder(),
                         backgroundColor: c.sidebarBg,
                         child: SafeArea(
@@ -503,7 +503,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                                     color: c.border,
                                   ),
                                   SizedBox(
-                                    width: 228,
+                                    width: width >= 1440 ? 276 : 256,
                                     child: OutlinePanel(controller: reader),
                                   ),
                                 ],

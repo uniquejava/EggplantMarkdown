@@ -11,14 +11,20 @@ class OutlinePanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.readerColors;
+    final phone = context.phone;
     final items = controller.headings;
     return ColoredBox(
-      color: context.phone ? c.surfaceElevated : c.sidebarBg,
+      color: phone ? c.surfaceElevated : c.sidebarBg,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 16, 16, 12),
+            padding: EdgeInsets.fromLTRB(
+              phone ? 18 : 14,
+              phone ? 16 : 14,
+              phone ? 16 : 12,
+              10,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -27,7 +33,11 @@ class OutlinePanel extends StatelessWidget {
                     Expanded(
                       child: Text(
                         '本文大纲',
-                        style: uiText(c.textPrimary, weight: FontWeight.w600),
+                        style: uiText(
+                          c.textPrimary,
+                          size: phone ? 13.5 : 13,
+                          weight: FontWeight.w600,
+                        ),
                       ),
                     ),
                     Text(
@@ -36,7 +46,7 @@ class OutlinePanel extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 3),
                 Text(
                   controller.title,
                   style: uiText(
@@ -59,8 +69,8 @@ class OutlinePanel extends StatelessWidget {
                     ),
                   )
                 : ListView.builder(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: phone ? 8 : 6,
                       vertical: 4,
                     ),
                     itemCount: items.length,
@@ -68,6 +78,9 @@ class OutlinePanel extends StatelessWidget {
                       final h = items[i];
                       final active = h.id == controller.activeHeading;
                       final depth = (h.level - 2).clamp(0, 2);
+                      final sizes = phone
+                          ? const [13.5, 13.0, 12.0]
+                          : const [12.5, 12.0, 11.5];
                       return ReaderRow(
                         selected: active,
                         indicator: 2,
@@ -78,13 +91,13 @@ class OutlinePanel extends StatelessWidget {
                         child: Container(
                           alignment: Alignment.centerLeft,
                           constraints: BoxConstraints(
-                            minHeight: context.touch ? 48 : 36,
+                            minHeight: context.touch ? 48 : 32,
                           ),
                           padding: EdgeInsets.fromLTRB(
-                            12 + depth * 14.0,
-                            7,
-                            10,
-                            7,
+                            (phone ? 12 : 10) + depth * (phone ? 12.0 : 10.0),
+                            phone ? 7 : 6,
+                            8,
+                            phone ? 7 : 6,
                           ),
                           child: Text(
                             h.text,
@@ -96,7 +109,8 @@ class OutlinePanel extends StatelessWidget {
                                   : depth == 2
                                   ? c.textMuted
                                   : c.textSecondary,
-                              size: const [13.5, 13.0, 12.0][depth],
+                              size: sizes[depth],
+                              height: 1.32,
                               weight: depth == 0
                                   ? FontWeight.w500
                                   : FontWeight.w400,
