@@ -68,6 +68,9 @@ class ReaderController extends ChangeNotifier {
   int _tokenSequence = 0;
   Future<void> _savingToken = Future.value();
   Future<void> Function()? _pendingOpen;
+  bool get hasPendingGitHubRetry => _pendingOpen != null;
+  String? lastGitHubDraft;
+  String? lastGitHubError;
   final tokenRequest = ValueNotifier<int>(0);
   bool hasGitHubToken = false;
   String? gitHubLogin;
@@ -124,6 +127,7 @@ class ReaderController extends ChangeNotifier {
 
   void dismissStatus() {
     _timer?.cancel();
+    lastGitHubError = null;
     message = actionLabel = null;
     messageAction = null;
     _notify();
@@ -151,6 +155,13 @@ class ReaderController extends ChangeNotifier {
       await openWorkspace(recent.first);
     }
   }
+
+  void saveGitHubDraft(String value) {
+    final draft = value.trim();
+    lastGitHubDraft = draft.isEmpty ? null : draft;
+  }
+
+  void clearGitHubDraft() => lastGitHubDraft = null;
 
   void cancelGitHubTokenRequest() => _pendingOpen = null;
 
@@ -227,6 +238,7 @@ class ReaderController extends ChangeNotifier {
       GitHubNetworkError() =>
         refreshing ? '刷新失败，仍显示上次读取的内容' : '无法连接 GitHub，请检查网络',
     };
+    lastGitHubError = text;
     if (error is GitHubUrlError ||
         error is GitHubPathNotFound ||
         error is GitHubNetworkError ||
@@ -248,14 +260,20 @@ class ReaderController extends ChangeNotifier {
     );
   }
 
-  Future<void> openGitHub(String url) => _navigate(() async {
-    final source = await GitHubWorkspaceFs.fromUrl(
-      GitHubUrl.parse(url),
-      _api,
-      _cache,
-    );
-    await _openRecord(source.record, source: source);
-  }, retryGitHub: () => openGitHub(url));
+  Future<bool> openGitHub(String url) async {
+    final before = revision;
+    await _navigate(() async {
+      final source = await GitHubWorkspaceFs.fromUrl(
+        GitHubUrl.parse(url),
+        _api,
+        _cache,
+      );
+      await _openRecord(source.record, source: source);
+    }, retryGitHub: () => openGitHub(url));
+    final opened = revision != before && isGitHub;
+    if (opened) clearGitHubDraft();
+    return opened;
+  }
 
   /// Propagate GitHub errors to the branch picker. A result or failure for
   /// a workspace that is no longer current becomes an empty list.
@@ -346,6 +364,9 @@ class ReaderController extends ChangeNotifier {
     final generation = _api.tokenGeneration;
     final previous = _githubFs;
     final wasAnonymous = previous?.anonymousFallback == true;
+    final record = selecting ?? workspace;
+    final navigatingGitHub =
+        retryGitHub != null || record?.location.startsWith('github://') == true;
     try {
       await task();
       if (_githubFs?.anonymousFallback == true &&
@@ -359,12 +380,12 @@ class ReaderController extends ChangeNotifier {
       _gitHubError(error, retry: retryGitHub, refreshing: refreshing);
     } on FormatException {
       if (generation != _api.tokenGeneration) return;
-      status('文件不是可读的 UTF-8 文本，无法打开。');
+      const text = '文件不是可读的 UTF-8 文本，无法打开。';
+      if (navigatingGitHub) lastGitHubError = text;
+      status(text);
     } catch (_) {
       if (generation != _api.tokenGeneration) return;
-      final record = selecting ?? workspace;
-      if (retryGitHub != null ||
-          record?.location.startsWith('github://') == true) {
+      if (navigatingGitHub) {
         _gitHubError(const GitHubNetworkError(), refreshing: refreshing);
         return;
       }
@@ -502,8 +523,10 @@ class ReaderController extends ChangeNotifier {
       if (source is GitHubWorkspaceFs && (refreshing || source.truncated)) {
         throw GitHubPathNotFound(truncated: source.truncated);
       }
+      final text = '「${record.name}」中没有 Markdown 文档';
+      if (source is GitHubWorkspaceFs) lastGitHubError = text;
       status(
-        '「${record.name}」中没有 Markdown 文档',
+        text,
         label: source is GitHubWorkspaceFs ? null : '换个文件夹',
         action: source is GitHubWorkspaceFs
             ? null

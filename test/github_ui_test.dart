@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:eggplant_markdown/main.dart';
 import 'package:eggplant_markdown/services/github_cache.dart';
+import 'package:eggplant_markdown/services/github_errors.dart';
 import 'package:eggplant_markdown/services/persistence_store.dart';
 import 'package:eggplant_markdown/state/reader_controller.dart';
 import 'package:eggplant_markdown/ui/widgets/reader_controls.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -15,15 +19,17 @@ Future<(ReaderController, FakeGitHub)> mountHome(
   WidgetTester tester,
   Size size, {
   bool private = false,
+  String? clipboard,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  // The open form pre-fills from the clipboard; keep it empty and quiet.
   tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
     SystemChannels.platform,
-    (call) async => call.method == 'Clipboard.getData' ? null : null,
+    (call) async => call.method == 'Clipboard.getData' && clipboard != null
+        ? {'text': clipboard}
+        : null,
   );
   SharedPreferences.setMockInitialValues({});
   final server = FakeGitHub()..private = private;
@@ -46,19 +52,40 @@ Future<(ReaderController, FakeGitHub)> mountHome(
 
 Finder field() => find.byType(EditableText);
 
+Future<void> showOpenForm(WidgetTester tester, [String? input]) async {
+  await tester.tap(find.text('从 GitHub 打开'));
+  await tester.pumpAndSettle();
+  if (input != null) {
+    await tester.enterText(field(), input);
+    await tester.pump();
+  }
+}
+
+Future<void> pressButton(WidgetTester tester, String label) async {
+  await tester.tap(find.widgetWithText(ShadButton, label));
+  await tester.pumpAndSettle();
+}
+
+Future<void> saveToken(WidgetTester tester, String action) async {
+  await pressButton(tester, action);
+  expect(find.text('GitHub 访问令牌'), findsOneWidget);
+  await tester.enterText(field().last, 'good');
+  await tester.pump();
+  await pressButton(tester, '保存');
+  expect(find.text('GitHub 访问令牌'), findsNothing);
+}
+
 void main() {
   for (final size in [const Size(390, 844), const Size(1240, 820)]) {
     testWidgets('$size opens a public repository from a pasted URL', (
       tester,
     ) async {
       final (reader, _) = await mountHome(tester, size);
-      await tester.tap(find.text('从 GitHub 打开'));
-      await tester.pumpAndSettle();
+      await showOpenForm(tester);
       expect(find.text('私有仓库需要访问令牌'), findsOneWidget);
       await tester.enterText(field(), 'https://github.com/org/book');
       await tester.pump();
-      await tester.tap(find.widgetWithText(ShadButton, '打开'));
-      await tester.pumpAndSettle();
+      await pressButton(tester, '打开');
       expect(reader.isGitHub, isTrue);
       expect(reader.title, 'Repository');
       expect(find.text('WebView stub'), findsOneWidget);
@@ -72,15 +99,13 @@ void main() {
     await reader.openGitHub('org/book');
     await reader.home();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('从 GitHub 打开'));
-    await tester.pumpAndSettle();
+    await showOpenForm(tester);
     expect(find.text('github.com/'), findsOneWidget);
     final input = tester.widget<EditableText>(field());
     expect(input.controller.text, 'org/');
     await tester.enterText(field(), 'org/book');
     await tester.pump();
-    await tester.tap(find.widgetWithText(ShadButton, '打开'));
-    await tester.pumpAndSettle();
+    await pressButton(tester, '打开');
     expect(reader.isGitHub, isTrue);
   });
 
@@ -92,25 +117,189 @@ void main() {
       const Size(390, 844),
       private: true,
     );
-    await tester.tap(find.text('从 GitHub 打开'));
-    await tester.pumpAndSettle();
-    await tester.enterText(field(), 'org/book');
-    await tester.pump();
-    await tester.tap(find.widgetWithText(ShadButton, '打开'));
-    await tester.pumpAndSettle();
-    expect(reader.message, '仓库不存在或需要授权访问');
+    await showOpenForm(tester, 'org/book');
+    await pressButton(tester, '打开');
+    expect(find.text('仓库不存在或需要授权访问'), findsOneWidget);
+    expect(tester.widget<EditableText>(field()).controller.text, 'org/book');
+    expect(reader.message, isNull);
 
-    await tester.tap(find.text('填写 Token'));
-    await tester.pumpAndSettle();
-    expect(find.text('GitHub 访问令牌'), findsOneWidget);
-    await tester.enterText(field(), 'good');
-    await tester.pump();
-    await tester.tap(find.widgetWithText(ShadButton, '保存'));
-    await tester.pumpAndSettle();
-    expect(find.text('GitHub 访问令牌'), findsNothing);
+    await saveToken(tester, '填写 Token');
+    expect(find.text('从 GitHub 打开'), findsNothing);
     expect(reader.hasGitHubToken, isTrue);
     expect(reader.isGitHub, isTrue);
+    expect(reader.lastGitHubDraft, isNull);
     reader.dismissStatus();
+  });
+
+  testWidgets('an anonymous fallback keeps the expired token warning', (
+    tester,
+  ) async {
+    final (reader, server) = await mountHome(tester, const Size(390, 844));
+    await reader.setGitHubToken('good');
+    server.intercept = (request) async =>
+        request.headers.containsKey('Authorization')
+        ? http.Response('', 401)
+        : null;
+    await showOpenForm(tester, 'org/book');
+    await pressButton(tester, '打开');
+    expect(reader.isGitHub, isTrue);
+    expect(find.text('从 GitHub 打开'), findsNothing);
+    expect(find.text('GitHub Token 已失效，请重新填写'), findsOneWidget);
+    expect(find.text('填写 Token'), findsOneWidget);
+  });
+
+  testWidgets('a cancelled request leaves the input ready to retry', (
+    tester,
+  ) async {
+    final (reader, server) = await mountHome(tester, const Size(390, 844));
+    server.intercept = (_) async => throw const GitHubRequestCancelled();
+    await showOpenForm(tester, 'org/book');
+    await pressButton(tester, '打开');
+    expect(reader.message, isNull);
+    expect(reader.lastGitHubError, isNull);
+    expect(tester.widget<EditableText>(field()).controller.text, 'org/book');
+    expect(find.text('无法连接 GitHub，请检查网络'), findsNothing);
+    server.intercept = null;
+    await pressButton(tester, '打开');
+    expect(reader.isGitHub, isTrue);
+  });
+
+  testWidgets('network failure keeps the exact input for an in-place retry', (
+    tester,
+  ) async {
+    final (reader, server) = await mountHome(tester, const Size(1240, 820));
+    const input = 'org/book/tree/main/docs  ';
+    await showOpenForm(tester, input);
+    server.error = 500;
+    await pressButton(tester, '打开');
+    expect(find.text('无法连接 GitHub，请检查网络'), findsOneWidget);
+    expect(tester.widget<EditableText>(field()).controller.text, input);
+    expect(reader.message, isNull);
+
+    server.error = null;
+    await pressButton(tester, '打开');
+    expect(reader.gitHub?.path, 'docs');
+    expect(find.text('从 GitHub 打开'), findsNothing);
+  });
+
+  testWidgets('opening locks the form and blocks back until GitHub responds', (
+    tester,
+  ) async {
+    final (reader, server) = await mountHome(tester, const Size(390, 844));
+    await reader.openGitHub('org/book');
+    await reader.home();
+    await tester.pumpAndSettle();
+    await showOpenForm(tester, 'org/book');
+    final response = Completer<void>();
+    server.intercept = (_) async {
+      await response.future;
+      return null;
+    };
+    await tester.tap(find.widgetWithText(ShadButton, '打开'));
+    await tester.pump();
+    expect(tester.widget<ShadInput>(find.byType(ShadInput)).enabled, isFalse);
+    for (final label in ['org/', '设置', '取消', '打开中…']) {
+      final button = find.widgetWithText(ShadButton, label);
+      expect(tester.widget<ShadButton>(button).enabled, isFalse);
+    }
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.text('打开中…'), findsOneWidget);
+    response.complete();
+    await tester.pumpAndSettle();
+    expect(reader.isGitHub, isTrue);
+    expect(find.text('打开中…'), findsNothing);
+  });
+
+  testWidgets('dismissing a failed open keeps the draft until success', (
+    tester,
+  ) async {
+    final (reader, server) = await mountHome(tester, const Size(390, 844));
+    await reader.openGitHub('org/book');
+    await reader.home();
+    await tester.pumpAndSettle();
+    server.private = true;
+    await showOpenForm(tester, 'org/book/tree/main/docs ');
+    await pressButton(tester, '打开');
+    await pressButton(tester, '取消');
+    expect(reader.lastGitHubDraft, 'org/book/tree/main/docs');
+    expect(reader.hasPendingGitHubRetry, isFalse);
+
+    await showOpenForm(tester);
+    expect(
+      tester.widget<EditableText>(field()).controller.text,
+      reader.lastGitHubDraft,
+    );
+    server.private = false;
+    await pressButton(tester, '打开');
+    expect(reader.gitHub?.path, 'docs');
+    expect(reader.lastGitHubDraft, isNull);
+  });
+
+  testWidgets('a clipboard GitHub URL takes precedence over a draft', (
+    tester,
+  ) async {
+    final (reader, _) = await mountHome(
+      tester,
+      const Size(390, 844),
+      clipboard: 'https://github.com/org/book',
+    );
+    reader.saveGitHubDraft('old/repo');
+    await showOpenForm(tester);
+    expect(tester.widget<EditableText>(field()).controller.text, 'org/book');
+  });
+
+  testWidgets('editing after an auth error cancels the old token retry', (
+    tester,
+  ) async {
+    final (reader, _) = await mountHome(
+      tester,
+      const Size(390, 844),
+      private: true,
+    );
+    await showOpenForm(tester, 'org/book');
+    await pressButton(tester, '打开');
+    expect(reader.hasPendingGitHubRetry, isTrue);
+    await tester.enterText(field(), 'other/repo');
+    await tester.pump();
+    expect(find.text('仓库不存在或需要授权访问'), findsNothing);
+    expect(reader.hasPendingGitHubRetry, isFalse);
+
+    await saveToken(tester, '设置');
+    expect(reader.hasGitHubToken, isTrue);
+    expect(reader.atHome, isTrue);
+    expect(tester.widget<EditableText>(field()).controller.text, 'other/repo');
+    reader.dismissStatus();
+  });
+
+  testWidgets('a saved token can still fail to open the repository', (
+    tester,
+  ) async {
+    final (reader, server) = await mountHome(
+      tester,
+      const Size(390, 844),
+      private: true,
+    );
+    await showOpenForm(tester, 'org/book');
+    await pressButton(tester, '打开');
+    expect(find.text('仓库不存在或需要授权访问'), findsOneWidget);
+    await pressButton(tester, '打开');
+    server.error = 404;
+    await saveToken(tester, '填写 Token');
+    expect(reader.hasGitHubToken, isTrue);
+    expect(reader.atHome, isTrue);
+    expect(reader.message, isNull);
+    expect(find.text('找不到该仓库、分支或文件，或 Token 未授权访问此仓库'), findsOneWidget);
+    expect(tester.widget<EditableText>(field()).controller.text, 'org/book');
+    expect(reader.hasPendingGitHubRetry, isTrue);
+
+    server.error = 500;
+    await saveToken(tester, '填写 Token');
+    expect(find.text('无法连接 GitHub，请检查网络'), findsOneWidget);
+    expect(find.text('管理'), findsOneWidget);
+    expect(reader.hasPendingGitHubRetry, isFalse);
+    expect(reader.message, isNull);
+    expect(tester.widget<EditableText>(field()).controller.text, 'org/book');
   });
 
   testWidgets('dismissing the auto prompt cancels the pending retry', (

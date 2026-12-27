@@ -131,11 +131,15 @@ void main() {
     await reader.openGitHub('org/book');
     expect(reader.atHome, isTrue);
     expect(reader.message, '仓库不存在或需要授权访问');
+    expect(reader.lastGitHubError, reader.message);
+    expect(reader.hasPendingGitHubRetry, isTrue);
     expect(reader.actionLabel, '填写 Token');
     expect(reader.tokenRequest.value, 0);
     reader.messageAction!();
     expect(reader.tokenRequest.value, 1);
     reader.dismissStatus();
+    expect(reader.lastGitHubError, isNull);
+    expect(reader.hasPendingGitHubRetry, isTrue);
     expect(await reader.setGitHubToken('bad'), isFalse);
     expect(tokens.value, isNull);
     expect(reader.atHome, isTrue);
@@ -303,9 +307,11 @@ void main() {
           request.headers['Authorization'] == 'Bearer expired'
           ? http.Response('', 401)
           : null;
-      await reader.openGitHub('org/book');
+      expect(await reader.openGitHub('org/book'), isTrue);
       expect(reader.title, 'Repository');
       expect(reader.message, 'GitHub Token 已失效，请重新填写');
+      expect(reader.lastGitHubError, isNull);
+      expect(reader.hasPendingGitHubRetry, isFalse);
       expect(reader.actionLabel, '填写 Token');
       reader.messageAction!();
       expect(reader.tokenRequest.value, 1);
@@ -327,7 +333,7 @@ void main() {
 
       server.requests.clear();
       server.private = true;
-      await reader.openGitHub('org/book');
+      expect(await reader.openGitHub('org/book'), isFalse);
       expect(server.requests.first.headers['Authorization'], 'Bearer expired');
       expect(server.requests, hasLength(2));
       expect(reader.message, 'GitHub Token 已失效，请重新填写');
@@ -540,9 +546,24 @@ void main() {
     },
   );
 
+  test('empty and unreadable GitHub workspaces report open failures', () async {
+    server.files.clear();
+    expect(await reader.openGitHub('org/book'), isFalse);
+    expect(reader.lastGitHubError, '「book」中没有 Markdown 文档');
+    expect(reader.message, reader.lastGitHubError);
+
+    server.files['README.md'] = 'aa11';
+    server.blobs['aa11'] = [0xff];
+    expect(await reader.openGitHub('org/book'), isFalse);
+    expect(reader.lastGitHubError, '文件不是可读的 UTF-8 文本，无法打开。');
+    expect(reader.message, reader.lastGitHubError);
+    expect(reader.hasPendingGitHubRetry, isFalse);
+  });
+
   test('URL, network, truncation and rate-limit messages', () async {
     await reader.openGitHub('gitlab.com/org/book');
     expect(reader.message, '无法识别的 GitHub 地址，请粘贴仓库、目录或 .md 文件链接');
+    expect(reader.lastGitHubError, reader.message);
     expect(server.requests, isEmpty);
     server.offline = true;
     await reader.openGitHub('org/book');
@@ -551,12 +572,16 @@ void main() {
     server.truncated = true;
     await reader.openGitHub(url);
     expect(reader.message, '仓库文件过多，目录可能不完整');
+    expect(reader.lastGitHubError, isNull);
     server.error = 429;
     await reader.openGitHub('org/book');
     expect(reader.message, 'GitHub 请求过于频繁，请稍后再试，或填写 Token 提高额度');
+    expect(reader.hasPendingGitHubRetry, isTrue);
     expect(reader.actionLabel, '填写 Token');
     expect(await reader.setGitHubToken('good'), isTrue);
     expect(reader.message, 'GitHub 请求过于频繁，请稍后再试');
+    expect(reader.lastGitHubError, reader.message);
+    expect(reader.hasPendingGitHubRetry, isFalse);
     expect(reader.actionLabel, isNull);
     expect(reader.title, 'Introduction');
   });

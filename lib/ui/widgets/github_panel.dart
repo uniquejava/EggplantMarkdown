@@ -142,6 +142,7 @@ Widget _secondaryButton(
     hoverBackgroundColor: c.hoverBg,
     foregroundColor: c.textPrimary,
     hoverForegroundColor: c.textPrimary,
+    enabled: onPressed != null,
     onPressed: onPressed,
     child: Text(label),
   );
@@ -177,21 +178,23 @@ Future<void> showGitHubOpenDialog(
   ReaderController controller,
 ) async {
   final owners = _recentOwners(controller);
-  var initial = owners.isEmpty ? '' : '${owners.first}/';
+  final draft = controller.lastGitHubDraft;
+  var initial = draft != null && draft.isNotEmpty
+      ? draft
+      : (owners.isEmpty ? '' : '${owners.first}/');
   try {
     final clip = (await Clipboard.getData(Clipboard.kTextPlain))?.text?.trim();
-    if (clip != null && _gitHubPrefix.hasMatch(clip) && !clip.contains('\n')) {
+    if (clip != null &&
+        _gitHubPrefix.hasMatch(clip) &&
+        !clip.contains(RegExp(r'[\r\n]'))) {
       initial = _stripGitHubPrefix(clip);
     }
   } catch (_) {}
   if (!context.mounted) return;
-  final path = await showReaderSheet<String>(
+  await showReaderSheet<bool>(
     context,
     (_) => _OpenForm(controller: controller, initial: initial, owners: owners),
   );
-  if (path != null && path.isNotEmpty) {
-    await controller.openGitHub('github.com/$path');
-  }
 }
 
 class _OpenForm extends StatefulWidget {
@@ -214,9 +217,12 @@ class _OpenFormState extends State<_OpenForm> {
       selection: TextSelection.collapsed(offset: widget.initial.length),
     ),
   );
+  bool _opening = false, _authError = false, _opened = false;
+  String? _error;
 
   @override
   void dispose() {
+    if (!_opened && _authError) widget.controller.cancelGitHubTokenRequest();
     _input.dispose();
     super.dispose();
   }
@@ -229,12 +235,62 @@ class _OpenFormState extends State<_OpenForm> {
   void _changed(String value) {
     // A pasted full link would otherwise read github.com/github.com/….
     if (_gitHubPrefix.hasMatch(value)) _set(_stripGitHubPrefix(value));
-    setState(() {});
+    _clearError();
   }
 
-  void _submit() {
+  void _clearError() {
+    if (_authError) widget.controller.cancelGitHubTokenRequest();
+    setState(() {
+      _error = null;
+      _authError = false;
+    });
+  }
+
+  void _finishOpen() {
+    _opened = true;
+    if (ModalRoute.of(context)?.isCurrent == true) Navigator.pop(context, true);
+  }
+
+  void _showOpenError(String? message) {
+    final isAuth = widget.controller.hasPendingGitHubRetry;
+    if (message != null) widget.controller.dismissStatus();
+    setState(() {
+      _opening = false;
+      _error = message;
+      _authError = message != null && isAuth;
+    });
+  }
+
+  Future<void> _submit() async {
     final value = _stripGitHubPrefix(_input.text);
-    if (value.isNotEmpty) Navigator.pop(context, value);
+    if (value.isEmpty || _opening) return;
+    setState(() {
+      _opening = true;
+      _error = null;
+      _authError = false;
+    });
+    final ok = await widget.controller.openGitHub('github.com/$value');
+    if (!mounted) return;
+    if (ok) {
+      _finishOpen();
+      return;
+    }
+    widget.controller.saveGitHubDraft(value);
+    _showOpenError(
+      widget.controller.lastGitHubError ?? widget.controller.message,
+    );
+  }
+
+  Future<void> _openTokenDialog() async {
+    final before = widget.controller.revision;
+    final retried = _authError;
+    final saved = await showGitHubTokenDialog(context, widget.controller);
+    if (!mounted || !saved) return;
+    if (widget.controller.revision != before && widget.controller.isGitHub) {
+      _finishOpen();
+      return;
+    }
+    if (retried) _showOpenError(widget.controller.lastGitHubError);
   }
 
   @override
@@ -242,80 +298,107 @@ class _OpenFormState extends State<_OpenForm> {
     final c = context.readerColors;
     final reader = widget.controller;
     final owners = widget.owners.take(4).toList();
-    return _SheetBody(
-      title: '从 GitHub 打开',
-      description: '输入 owner/仓库名，或直接粘贴仓库、目录、.md 文件的完整链接。公开仓库无需登录。',
-      children: [
-        ShadInput(
-          controller: _input,
-          autofocus: true,
-          keyboardType: TextInputType.url,
-          autocorrect: false,
-          enableSuggestions: false,
-          textInputAction: TextInputAction.go,
-          onSubmitted: (_) => _submit(),
-          onChanged: _changed,
-          padding: _inputPadding(context),
-          leading: Text(
-            'github.com/',
-            style: ReaderTypography.mono(c.textMuted, size: 13),
+    return PopScope(
+      canPop: !_opening,
+      child: _SheetBody(
+        title: '从 GitHub 打开',
+        description: '输入 owner/仓库名，或直接粘贴仓库、目录、.md 文件的完整链接。公开仓库无需登录。',
+        children: [
+          ShadInput(
+            controller: _input,
+            enabled: !_opening,
+            autofocus: true,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            enableSuggestions: false,
+            textInputAction: TextInputAction.go,
+            onSubmitted: (_) => _submit(),
+            onChanged: _changed,
+            padding: _inputPadding(context),
+            leading: Text(
+              'github.com/',
+              style: ReaderTypography.mono(c.textMuted, size: 13),
+            ),
+            gap: 0,
+            placeholder: const Text(
+              'owner/repo',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
-          gap: 0,
-          placeholder: const Text(
-            'owner/repo',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        if (owners.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              for (final owner in owners)
-                ShadButton.outline(
-                  height: context.touch ? 36 : 28,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  backgroundColor: c.surfaceElevated,
-                  hoverBackgroundColor: c.hoverBg,
-                  foregroundColor: c.textSecondary,
-                  hoverForegroundColor: c.textPrimary,
-                  onPressed: () {
-                    _set('$owner/');
-                    setState(() {});
-                  },
-                  child: Text(
-                    '$owner/',
-                    style: ReaderTypography.mono(c.textSecondary, size: 12),
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            Text(_error!, style: uiText(c.danger, size: 12.5)),
+          ],
+          if (owners.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final owner in owners)
+                  ShadButton.outline(
+                    height: context.touch ? 36 : 28,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    backgroundColor: c.surfaceElevated,
+                    hoverBackgroundColor: c.hoverBg,
+                    foregroundColor: c.textSecondary,
+                    hoverForegroundColor: c.textPrimary,
+                    enabled: !_opening,
+                    onPressed: () {
+                      _set('$owner/');
+                      _clearError();
+                    },
+                    child: Text(
+                      '$owner/',
+                      style: ReaderTypography.mono(c.textSecondary, size: 12),
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
+          ],
+          const SizedBox(height: 10),
+          ListenableBuilder(
+            listenable: reader,
+            builder: (context, _) => _TokenLine(
+              controller: reader,
+              enabled: !_opening,
+              actionLabel: _authError ? '填写 Token' : null,
+              onManage: _openTokenDialog,
+            ),
           ),
+          _actions(context, [
+            _secondaryButton(
+              context,
+              '取消',
+              _opening ? null : () => Navigator.pop(context),
+            ),
+            ShadButton(
+              height: context.touch ? 48 : 36,
+              enabled:
+                  _stripGitHubPrefix(_input.text).contains('/') && !_opening,
+              onPressed: _submit,
+              child: Text(_opening ? '打开中…' : '打开'),
+            ),
+          ]),
         ],
-        const SizedBox(height: 10),
-        ListenableBuilder(
-          listenable: reader,
-          builder: (context, _) => _TokenLine(controller: reader),
-        ),
-        _actions(context, [
-          _secondaryButton(context, '取消', () => Navigator.pop(context)),
-          ShadButton(
-            height: context.touch ? 48 : 36,
-            enabled: _stripGitHubPrefix(_input.text).contains('/'),
-            onPressed: _submit,
-            child: const Text('打开'),
-          ),
-        ]),
-      ],
+      ),
     );
   }
 }
 
 /// One-line summary of the stored token with a shortcut to manage it.
 class _TokenLine extends StatelessWidget {
-  const _TokenLine({required this.controller});
+  const _TokenLine({
+    required this.controller,
+    this.onManage,
+    this.enabled = true,
+    this.actionLabel,
+  });
   final ReaderController controller;
+  final VoidCallback? onManage;
+  final bool enabled;
+  final String? actionLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -345,8 +428,10 @@ class _TokenLine extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8),
           foregroundColor: c.accent,
           hoverForegroundColor: c.accent,
-          onPressed: () => showGitHubTokenDialog(context, controller),
-          child: Text(connected ? '管理' : '设置'),
+          enabled: enabled,
+          onPressed:
+              onManage ?? () => showGitHubTokenDialog(context, controller),
+          child: Text(actionLabel ?? (connected ? '管理' : '设置')),
         ),
       ],
     );
