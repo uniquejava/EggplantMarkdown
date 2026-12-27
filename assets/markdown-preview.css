@@ -1,246 +1,541 @@
 /*
  * VS Code 1.151.1 Markdown preview · Dark Purple - Webstorm
- * Apply .markdown-preview to <body> or a container around rendered Markdown.
+ * Extended for EggplantMarkdown (Dark Purple unified default + Paper Ink Light).
  * Adapted from Microsoft VS Code markdown.css and webview defaults (MIT).
- * The syntax palette follows highlight.js vs2015 by Nicolas LLOBERA.
+ * Dark syntax palette follows highlight.js vs2015 by Nicolas LLOBERA (BSD 3-Clause).
  * License notices are included below.
  */
-.markdown-preview {
+
+:root,
+[data-theme="dark"] {
   --md-background: #1d1d26;
   --md-foreground: #d4d4d4;
   --md-link: #3794ff;
-  --md-font: -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", system-ui, Ubuntu, "Droid Sans", sans-serif;
-  --md-mono: "Maple Mono NF", "JetBrains Mono", Menlo, Consolas, monospace;
+  --md-border: rgb(255 255 255 / 16%);
+  --md-border-strong: rgb(255 255 255 / 55%);
+  --md-surface-subtle: #23232f;
+  --md-elevated: #22222e;
+  --md-code-fg: #d7ba7d;
+  --md-code-bg: #ffffff1a;
+  --md-pre-bg: #0a0a0a66;
+  --md-pre-border: rgb(255 255 255 / 10%);
+  --md-quote-bg: #22222c;
+  --md-quote-border: #6e50c9;
+  --md-accent: #a58bf5;
+  --md-muted: #7e7e94;
+  --md-copy-fg: #b8b8c8;
+  --md-copy-bg: rgb(34 34 46 / 88%);
+  --md-copy-hover-bg: #323244;
+  --md-copy-copied: #73c991;
+  --md-find-bg: #5c4d22;
+  --md-find-active-bg: #9a6b1e;
+  --md-scrollbar: #79797966;
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --md-background: #ffffff;
+  --md-foreground: #1c1c1e;
+  --md-link: #2f6fed;
+  --md-border: #e4e4ea;
+  --md-border-strong: #c8c8d4;
+  --md-surface-subtle: #f6f6f9;
+  --md-elevated: #ffffff;
+  --md-code-fg: #5e43a8;
+  --md-code-bg: #f2eefa;
+  --md-pre-bg: #f6f6f9;
+  --md-pre-border: #e6e6eb;
+  --md-quote-bg: #f6f6f9;
+  --md-quote-border: #5e43a8;
+  --md-accent: #5e43a8;
+  --md-muted: #8a8a96;
+  --md-copy-fg: #585866;
+  --md-copy-bg: rgb(255 255 255 / 92%);
+  --md-copy-hover-bg: #eaeaf0;
+  --md-copy-copied: #1f8a4c;
+  --md-find-bg: #fff0b3;
+  --md-find-active-bg: #ffd166;
+  --md-scrollbar: #c4c4cc99;
+  color-scheme: light;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--md-background);
+  color: var(--md-foreground);
+  -webkit-text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+}
+
+.reader-shell {
+  margin: 0 auto;
+  max-width: var(--md-max-width, 840px);
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.markdown-preview {
+  --md-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe WPC", "Segoe UI", system-ui, "Noto Sans CJK SC", sans-serif;
+  --md-mono: "Maple Mono NF", "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
   --md-size: 14px;
-  --md-line-height: 1.6;
-  /* VS Code applies 26px to both html and body. */
-  --md-gutter: 52px;
+  --md-line-height: 1.62;
+  --md-gutter: 44px;
 
   box-sizing: border-box;
   margin: 0;
-  padding: 1em var(--md-gutter) 0;
+  padding: 20px var(--md-gutter) 96px;
   background: var(--md-background);
   color: var(--md-foreground);
-  color-scheme: dark;
   font: 400 var(--md-size)/var(--md-line-height) var(--md-font);
   overflow-wrap: break-word;
-  scrollbar-color: #79797966 var(--md-background);
+  scrollbar-color: var(--md-scrollbar) var(--md-background);
   display: flow-root;
   min-width: 0;
 }
+
 body.markdown-preview { min-height: 100vh; }
+
 .markdown-preview :is(h1, h2, h3, h4, h5, h6) {
   font-weight: 600;
-  margin: 24px 0 16px;
-  line-height: 1.25;
+  margin: 24px 0 14px;
+  line-height: 1.28;
+  scroll-margin-top: 16px;
 }
-.markdown-preview h1 { font-size: 2em; margin-top: 0; }
-.markdown-preview h2 { font-size: 1.5em; }
-.markdown-preview h3 { font-size: 1.25em; }
-.markdown-preview h4 { font-size: 1em; }
-.markdown-preview h5 { font-size: .875em; }
+.markdown-preview h1 { font-size: 1.95em; margin-top: 0; }
+.markdown-preview h2 { font-size: 1.48em; }
+.markdown-preview h3 { font-size: 1.22em; }
+.markdown-preview h4 { font-size: 1.02em; }
+.markdown-preview h5 { font-size: .88em; }
 .markdown-preview h6 { font-size: .85em; }
 .markdown-preview :is(h1, h2) {
   padding-bottom: .3em;
-  border-bottom: 1px solid rgb(255 255 255 / 18%);
+  border-bottom: 1px solid var(--md-border);
 }
+
 .markdown-preview p { margin: 0 0 16px; }
-.markdown-preview :is(ul, ol) { margin: 0 0 .7em; padding-inline-start: 40px; }
-.markdown-preview li p { margin-bottom: .7em; }
+.markdown-preview :is(ul, ol) { margin: 0 0 .85em; padding-inline-start: 30px; }
+.markdown-preview li { margin-bottom: 4px; }
+.markdown-preview li p { margin-bottom: .65em; }
 .markdown-preview :is(ul, ol) :is(ul, ol):first-child { margin-bottom: 0; }
+.markdown-preview li.task-list-item { list-style: none; margin-left: -20px; }
+.markdown-preview li.task-list-item input[type="checkbox"] {
+  margin: 0 8px 0 0;
+  accent-color: var(--md-accent);
+  vertical-align: middle;
+}
+
 .markdown-preview :is(sub, sup) { line-height: 0; }
-.markdown-preview :is(img, video) { max-width: 100%; max-height: 100%; }
+.markdown-preview :is(img, video) {
+  max-width: 100%;
+  height: auto;
+  border-radius: 6px;
+}
 .markdown-preview a { color: var(--md-link); text-decoration: none; }
 .markdown-preview a:hover, .markdown-preview a code { text-decoration: underline; }
 .markdown-preview :focus-visible { outline: 1px solid var(--md-link); outline-offset: 1px; }
 .markdown-preview hr {
   border: 0;
   height: 1px;
-  border-bottom: 1px solid rgb(255 255 255 / 18%);
+  border-bottom: 1px solid var(--md-border);
+  margin: 20px 0;
 }
 .markdown-preview blockquote {
-  margin: 0;
-  padding: 0 16px 0 10px;
-  background: #222;
-  border-left: 5px solid #007acc80;
-  border-radius: 2px;
-}
-.markdown-preview table { border-collapse: collapse; margin-bottom: .7em; }
-.markdown-preview th { text-align: left; border-bottom: 1px solid rgb(255 255 255 / 69%); }
-.markdown-preview :is(td, th) { padding: 5px 10px; }
-.markdown-preview tbody > tr + tr > td { border-top: 1px solid rgb(255 255 255 / 18%); }
-.markdown-preview table.frontmatter { margin-bottom: 16px; }
-.markdown-preview table.frontmatter :is(td, th) {
-  padding: 6px 13px;
-  border: 1px solid rgb(127 127 127 / 35%);
-}
-.markdown-preview table.frontmatter th { font-weight: 600; white-space: nowrap; }
-.markdown-preview table.frontmatter td > ul { margin: 0; padding-left: 1.2em; }
-.markdown-preview kbd {
-  background: rgb(128 128 128 / 17%);
-  color: #ccc;
-  border: 1px solid rgb(51 51 51 / 60%);
-  border-bottom-color: rgb(68 68 68 / 60%);
+  margin: 0 0 16px;
+  padding: 8px 16px 8px 12px;
+  background: var(--md-quote-bg);
+  border-left: 4px solid var(--md-quote-border);
   border-radius: 3px;
-  box-shadow: inset 0 -1px rgb(0 0 0 / 36%);
-  vertical-align: middle;
-  padding: 1px 3px;
 }
+.markdown-preview blockquote > :last-child { margin-bottom: 0; }
+
+/* Tables: horizontal scroll wrapper prevents page blowout on phones and desktop */
+.markdown-preview .table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: 0 0 16px;
+}
+.markdown-preview table { border-collapse: collapse; margin-bottom: 0; min-width: 100%; }
+.markdown-preview th {
+  text-align: left;
+  border-bottom: 1px solid var(--md-border-strong);
+  font-weight: 600;
+}
+.markdown-preview :is(td, th) { padding: 6px 11px; }
+.markdown-preview tbody > tr + tr > td { border-top: 1px solid var(--md-border); }
+
+.markdown-preview table.frontmatter {
+  margin-bottom: 18px;
+  font-size: 0.9em;
+}
+.markdown-preview table.frontmatter :is(td, th) {
+  padding: 5px 11px;
+  border: 1px solid var(--md-border);
+}
+.markdown-preview table.frontmatter th {
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--md-surface-subtle);
+}
+.markdown-preview table.frontmatter td > ul { margin: 0; padding-left: 1.2em; }
+
+.markdown-preview kbd {
+  background: var(--md-surface-subtle);
+  color: var(--md-foreground);
+  border: 1px solid var(--md-border-strong);
+  border-radius: 4px;
+  box-shadow: inset 0 -1px rgb(0 0 0 / 24%);
+  vertical-align: middle;
+  padding: 1px 5px;
+  font-family: var(--md-mono);
+  font-size: 0.88em;
+}
+
 .markdown-preview code {
   font-family: var(--md-mono);
-  font-size: 1em;
-  line-height: 1.357em;
-  color: #d7ba7d;
-  background: #ffffff1a;
-  padding: 1px 3px;
+  font-size: 0.94em;
+  line-height: 1.38em;
+  color: var(--md-code-fg);
+  background: var(--md-code-bg);
+  padding: 1px 4px;
   border-radius: 4px;
+}
+
+/* Code blocks: non-scrolling wrapper keeps copy button pinned while code scrolls */
+.markdown-preview .code-block-wrap {
+  position: relative;
+  margin: 0 0 16px;
 }
 .markdown-preview pre {
   position: relative;
-  margin: 0 0 1em;
-  background: #0a0a0a66;
-  padding: 16px;
-  border-radius: 3px;
-  overflow: auto;
-  white-space: pre-wrap;
+  margin: 0 0 16px;
+  background: var(--md-pre-bg);
+  border: 1px solid var(--md-pre-border);
+  padding: 15px 44px 15px 16px;
+  border-radius: 6px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  white-space: pre;
+}
+.markdown-preview .code-block-wrap > pre {
+  margin: 0;
 }
 .markdown-preview pre code {
   display: inline-block;
+  min-width: 100%;
   color: var(--md-foreground);
   tab-size: 4;
   background: none;
   padding: 0;
+  font-size: 0.94em;
+  line-height: 1.5;
 }
+
+/* Always-accessible subtle copy button (touch-friendly without hover) */
 .markdown-preview .code-block-copy-button {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 7px;
+  right: 7px;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   padding: 0;
-  border: 1px solid rgb(127 127 127 / 35%);
-  border-radius: 4px;
-  background-color: #0a0a0a66;
-  color: var(--md-foreground);
+  border: 1px solid var(--md-border);
+  border-radius: 6px;
+  background-color: var(--md-copy-bg);
+  color: var(--md-copy-fg);
   cursor: pointer;
-  opacity: 0;
-  transition: opacity .15s;
+  opacity: 0.68;
+  transition: opacity .15s, background-color .15s, color .15s, border-color .15s;
 }
+.markdown-preview .code-block-wrap:hover .code-block-copy-button,
 .markdown-preview pre:hover .code-block-copy-button,
-.markdown-preview .code-block-copy-button:focus-visible { opacity: 1; }
-.markdown-preview .code-block-copy-button:hover { background-color: #5a5d5e50; }
-.markdown-preview .code-block-copy-button.copied { color: #73c991; }
+.markdown-preview .code-block-copy-button:hover,
+.markdown-preview .code-block-copy-button:focus-visible {
+  opacity: 1;
+  background-color: var(--md-copy-hover-bg);
+  color: var(--md-foreground);
+}
+.markdown-preview .code-block-copy-button.copied {
+  opacity: 1;
+  color: var(--md-copy-copied);
+  border-color: var(--md-copy-copied);
+}
 
-/* On phones, keep the reading area usable and scroll wide tables locally. */
+/* Details / Summary collapsible blocks */
+.markdown-preview details {
+  margin: 0 0 16px;
+  border: 1px solid var(--md-border);
+  border-radius: 8px;
+  background: var(--md-surface-subtle);
+  overflow: hidden;
+}
+.markdown-preview details > summary {
+  padding: 10px 14px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.markdown-preview details > summary::-webkit-details-marker { display: none; }
+.markdown-preview details > summary::before {
+  content: "▸";
+  font-size: 12px;
+  color: var(--md-accent);
+  transition: transform 140ms ease;
+  flex-shrink: 0;
+}
+.markdown-preview details[open] > summary::before { transform: rotate(90deg); }
+.markdown-preview details[open] > summary {
+  border-bottom: 1px solid var(--md-border);
+}
+.markdown-preview details > :not(summary) {
+  margin-left: 14px;
+  margin-right: 14px;
+}
+.markdown-preview details > :nth-child(2) { margin-top: 12px; }
+.markdown-preview details > :last-child { margin-bottom: 14px; }
+
+/* In-document find highlight */
+.markdown-preview mark.em-find {
+  background: var(--md-find-bg);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+.markdown-preview mark.em-find-active {
+  background: var(--md-find-active-bg);
+  outline: 1px solid var(--md-accent);
+}
+
+/* Source code viewer mode: gutter + untouched pre/code preserves multiline hljs spans */
+.source-viewer {
+  display: flex;
+  align-items: flex-start;
+  padding: 14px 0 64px;
+  font-family: "Maple Mono NF", "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  font-size: var(--md-size, 13.5px);
+  line-height: 1.58;
+  color: var(--md-foreground);
+}
+.source-gutter {
+  display: flex;
+  flex-direction: column;
+  width: 48px;
+  padding-right: 14px;
+  text-align: right;
+  color: var(--md-muted);
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.source-gutter-ln {
+  line-height: 1.58;
+}
+.source-pre {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0 18px 0 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  white-space: pre;
+  background: transparent;
+  font: inherit;
+  line-height: 1.58;
+}
+.source-pre code {
+  display: block;
+  font: inherit;
+  line-height: 1.58;
+  tab-size: 4;
+  background: transparent;
+  color: var(--md-foreground);
+  padding: 0;
+}
+
 @media (max-width: 600px) {
   .markdown-preview { --md-gutter: 16px; }
-  .markdown-preview table { display: block; overflow-x: auto; }
 }
 
-/* highlight.js token classes · VS 2015 dark */
-.markdown-preview .hljs-keyword,
-.markdown-preview .hljs-literal,
-.markdown-preview .hljs-symbol,
-.markdown-preview .hljs-name {
+/* ================================
+   highlight.js token classes · Dark (VS 2015 Dark)
+   ================================ */
+:root .hljs-keyword,
+:root .hljs-literal,
+:root .hljs-symbol,
+:root .hljs-name,
+[data-theme="dark"] .hljs-keyword,
+[data-theme="dark"] .hljs-literal,
+[data-theme="dark"] .hljs-symbol,
+[data-theme="dark"] .hljs-name {
   color: #569CD6;
 }
-.markdown-preview .hljs-link {
+[data-theme="dark"] .hljs-link {
   color: #569CD6;
   text-decoration: underline;
 }
-
-.markdown-preview .hljs-built_in,
-.markdown-preview .hljs-type {
+[data-theme="dark"] .hljs-built_in,
+[data-theme="dark"] .hljs-type {
   color: #4EC9B0;
 }
-
-.markdown-preview .hljs-number,
-.markdown-preview .hljs-class {
+[data-theme="dark"] .hljs-number,
+[data-theme="dark"] .hljs-class {
   color: #B8D7A3;
 }
-
-.markdown-preview .hljs-string,
-.markdown-preview .hljs-meta-string {
+[data-theme="dark"] .hljs-string,
+[data-theme="dark"] .hljs-meta-string {
   color: #D69D85;
 }
-
-.markdown-preview .hljs-regexp,
-.markdown-preview .hljs-template-tag {
+[data-theme="dark"] .hljs-regexp,
+[data-theme="dark"] .hljs-template-tag {
   color: #9A5334;
 }
-
-.markdown-preview .hljs-subst,
-.markdown-preview .hljs-function,
-.markdown-preview .hljs-title,
-.markdown-preview .hljs-params,
-.markdown-preview .hljs-formula {
+[data-theme="dark"] .hljs-subst,
+[data-theme="dark"] .hljs-function,
+[data-theme="dark"] .hljs-title,
+[data-theme="dark"] .hljs-params,
+[data-theme="dark"] .hljs-formula {
   color: #DCDCDC;
 }
-
-.markdown-preview .hljs-comment,
-.markdown-preview .hljs-quote {
+[data-theme="dark"] .hljs-comment,
+[data-theme="dark"] .hljs-quote {
   color: #57A64A;
   font-style: italic;
 }
-
-.markdown-preview .hljs-doctag {
+[data-theme="dark"] .hljs-doctag {
   color: #608B4E;
 }
-
-.markdown-preview .hljs-meta,
-.markdown-preview .hljs-meta-keyword,
-.markdown-preview .hljs-tag {
+[data-theme="dark"] .hljs-meta,
+[data-theme="dark"] .hljs-meta-keyword,
+[data-theme="dark"] .hljs-tag {
   color: #9B9B9B;
 }
-
-.markdown-preview .hljs-variable,
-.markdown-preview .hljs-template-variable {
+[data-theme="dark"] .hljs-variable,
+[data-theme="dark"] .hljs-template-variable {
   color: #BD63C5;
 }
-
-.markdown-preview .hljs-attr,
-.markdown-preview .hljs-attribute,
-.markdown-preview .hljs-builtin-name {
+[data-theme="dark"] .hljs-attr,
+[data-theme="dark"] .hljs-attribute,
+[data-theme="dark"] .hljs-builtin-name {
   color: #9CDCFE;
 }
-
-.markdown-preview .hljs-section {
+[data-theme="dark"] .hljs-section {
   color: gold;
 }
-
-.markdown-preview .hljs-emphasis {
-  font-style: italic;
-}
-
-.markdown-preview .hljs-strong {
-  font-weight: bold;
-}
-
-.markdown-preview .hljs-bullet,
-.markdown-preview .hljs-selector-tag,
-.markdown-preview .hljs-selector-id,
-.markdown-preview .hljs-selector-class,
-.markdown-preview .hljs-selector-attr,
-.markdown-preview .hljs-selector-pseudo {
+[data-theme="dark"] .hljs-bullet,
+[data-theme="dark"] .hljs-selector-tag,
+[data-theme="dark"] .hljs-selector-id,
+[data-theme="dark"] .hljs-selector-class,
+[data-theme="dark"] .hljs-selector-attr,
+[data-theme="dark"] .hljs-selector-pseudo {
   color: #D7BA7D;
 }
-
-.markdown-preview .hljs-addition {
+[data-theme="dark"] .hljs-addition {
   background-color: #9ccc2c33;
   color: rgb(155, 185, 85);
   display: inline-block;
   width: 100%;
 }
-
-.markdown-preview .hljs-deletion {
+[data-theme="dark"] .hljs-deletion {
   background: #ff000033;
   color: rgb(255, 0, 0);
   display: inline-block;
   width: 100%;
 }
+
+/* ================================
+   highlight.js token classes · Light (Paper Ink)
+   ================================ */
+[data-theme="light"] .hljs-keyword,
+[data-theme="light"] .hljs-literal,
+[data-theme="light"] .hljs-symbol,
+[data-theme="light"] .hljs-name {
+  color: #5E43A8;
+}
+[data-theme="light"] .hljs-link {
+  color: #2F6FED;
+  text-decoration: underline;
+}
+[data-theme="light"] .hljs-built_in,
+[data-theme="light"] .hljs-type {
+  color: #0B7285;
+}
+[data-theme="light"] .hljs-number,
+[data-theme="light"] .hljs-class {
+  color: #098658;
+}
+[data-theme="light"] .hljs-string,
+[data-theme="light"] .hljs-meta-string {
+  color: #A31515;
+}
+[data-theme="light"] .hljs-regexp,
+[data-theme="light"] .hljs-template-tag {
+  color: #811F3F;
+}
+[data-theme="light"] .hljs-subst,
+[data-theme="light"] .hljs-function,
+[data-theme="light"] .hljs-title,
+[data-theme="light"] .hljs-params,
+[data-theme="light"] .hljs-formula {
+  color: #2659B3;
+}
+[data-theme="light"] .hljs-comment,
+[data-theme="light"] .hljs-quote {
+  color: #6A737D;
+  font-style: italic;
+}
+[data-theme="light"] .hljs-doctag {
+  color: #4F6F52;
+}
+[data-theme="light"] .hljs-meta,
+[data-theme="light"] .hljs-meta-keyword,
+[data-theme="light"] .hljs-tag {
+  color: #5C5C6E;
+}
+[data-theme="light"] .hljs-variable,
+[data-theme="light"] .hljs-template-variable {
+  color: #9C2B84;
+}
+[data-theme="light"] .hljs-attr,
+[data-theme="light"] .hljs-attribute,
+[data-theme="light"] .hljs-builtin-name {
+  color: #1F5B99;
+}
+[data-theme="light"] .hljs-section {
+  color: #5E43A8;
+  font-weight: 600;
+}
+[data-theme="light"] .hljs-bullet,
+[data-theme="light"] .hljs-selector-tag,
+[data-theme="light"] .hljs-selector-id,
+[data-theme="light"] .hljs-selector-class,
+[data-theme="light"] .hljs-selector-attr,
+[data-theme="light"] .hljs-selector-pseudo {
+  color: #8A5A00;
+}
+[data-theme="light"] .hljs-addition {
+  background-color: #e6f9ed;
+  color: #1F8A4C;
+  display: inline-block;
+  width: 100%;
+}
+[data-theme="light"] .hljs-deletion {
+  background: #ffecec;
+  color: #D9383A;
+  display: inline-block;
+  width: 100%;
+}
+
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: bold; }
 
 /*
 Copyright (c) Microsoft Corporation. All rights reserved.
@@ -287,13 +582,13 @@ modification, are permitted provided that the following conditions are met:
   this software without specific prior written permission.
 
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO THE
+IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE ARE
 DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
 FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
 DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
 SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE, ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */

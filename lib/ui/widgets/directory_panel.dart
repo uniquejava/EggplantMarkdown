@@ -1,0 +1,279 @@
+import 'package:flutter/material.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
+
+import '../../domain/models.dart';
+import '../../state/reader_controller.dart';
+import '../theme/reader_theme.dart';
+import 'reader_controls.dart';
+
+class DirectoryPanel extends StatefulWidget {
+  const DirectoryPanel({super.key, required this.controller, this.close});
+  final ReaderController controller;
+  final VoidCallback? close;
+  @override
+  State<DirectoryPanel> createState() => _DirectoryPanelState();
+}
+
+class _DirectoryPanelState extends State<DirectoryPanel> {
+  ReaderController get reader => widget.controller;
+  late final _input = TextEditingController(text: reader.query);
+  final _collapsed = <String>{};
+  final _list = ScrollController();
+  String? _selectedPath;
+
+  @override
+  void dispose() {
+    _input.dispose();
+    _list.dispose();
+    super.dispose();
+  }
+
+  void _clear() {
+    _input.clear();
+    reader.filter('');
+  }
+
+  Iterable<(DocumentNode, int)> _visible(
+    List<DocumentNode> nodes, [
+    int depth = 0,
+  ]) sync* {
+    for (final node in nodes) {
+      yield (node, depth);
+      if (reader.query.isNotEmpty || !_collapsed.contains(node.relPath)) {
+        yield* _visible(node.children, depth + 1);
+      }
+    }
+  }
+
+  Widget _highlight(String label, TextStyle style) {
+    final query = reader.query.trim().toLowerCase();
+    final start = label.toLowerCase().indexOf(query);
+    if (start < 0 || query.isEmpty || start + query.length > label.length) {
+      return Text(
+        label,
+        style: style,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+    }
+    return Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(text: label.substring(0, start)),
+          TextSpan(
+            text: label.substring(start, start + query.length),
+            style: TextStyle(
+              backgroundColor: context.readerColors.searchMatch,
+              color: context.readerColors.textPrimary,
+            ),
+          ),
+          TextSpan(text: label.substring(start + query.length)),
+        ],
+      ),
+      style: style,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+
+  Widget _row(DocumentNode node, int depth) {
+    final c = context.readerColors;
+    final selected = node.relPath == reader.relPath;
+    final number = node.chapterNumber;
+    final label = number == null
+        ? node.displayTitle
+        : node.displayTitle.replaceFirst(RegExp(r'^\d+[\s·._、-]+'), '');
+    return ReaderRow(
+      selected: selected,
+      onTap: () {
+        if (node.isDirectory) {
+          setState(() {
+            if (!_collapsed.add(node.relPath)) _collapsed.remove(node.relPath);
+          });
+        } else {
+          widget.close?.call();
+          reader.openDocument(node.relPath);
+        }
+      },
+      child: SizedBox(
+        height: context.touch ? 48 : 38,
+        child: Padding(
+          padding: EdgeInsets.only(
+            left: 10 + depth.clamp(0, 6) * 13.0,
+            right: 10,
+          ),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 22,
+                child: node.isDirectory
+                    ? RotatedBox(
+                        quarterTurns:
+                            _collapsed.contains(node.relPath) &&
+                                reader.query.isEmpty
+                            ? 0
+                            : 1,
+                        child: Icon(
+                          LucideIcons.chevronRight,
+                          size: 14,
+                          color: c.textMuted,
+                        ),
+                      )
+                    : number != null
+                    ? _highlight(
+                        number,
+                        ReaderTypography.mono(
+                          selected ? c.accent : c.textMuted,
+                          size: 11.5,
+                        ),
+                      )
+                    : Icon(
+                        node.relPath.toLowerCase() == 'readme.md'
+                            ? LucideIcons.house
+                            : LucideIcons.fileText,
+                        size: 14,
+                        color: selected ? c.accent : c.textMuted,
+                      ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _highlight(
+                  label,
+                  uiText(
+                    selected ? c.textPrimary : c.textSecondary,
+                    weight: selected ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.readerColors;
+    final changed = _selectedPath != reader.relPath;
+    if (changed) {
+      _selectedPath = reader.relPath;
+      _collapsed.removeWhere((path) => reader.relPath.startsWith('$path/'));
+    }
+    final items = _visible(reader.filteredTree).toList();
+    final extent = context.touch ? 48.0 : 38.0;
+    if (changed) {
+      final index = items.indexWhere(
+        (item) => item.$1.relPath == _selectedPath,
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_list.hasClients || index < 0) return;
+        final pos = _list.position;
+        final top = 4 + index * extent;
+        if (top < pos.pixels ||
+            top + extent > pos.pixels + pos.viewportDimension) {
+          _list.jumpTo(
+            (top - pos.viewportDimension / 2).clamp(0, pos.maxScrollExtent),
+          );
+        }
+      });
+    }
+    return ColoredBox(
+      color: c.sidebarBg,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
+            child: Row(
+              children: [
+                Icon(LucideIcons.folder, size: 16, color: c.accent),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    reader.workspace!.name,
+                    style: uiText(c.textPrimary, weight: FontWeight.w600),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                ReaderButton(LucideIcons.folderSync, '切换工作区', () {
+                  widget.close?.call();
+                  reader.home();
+                }),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+            child: SizedBox(
+              height: context.touch ? 48 : 34,
+              child: Stack(
+                alignment: Alignment.centerRight,
+                children: [
+                  Positioned.fill(
+                    child: ShadInput(
+                      controller: _input,
+                      placeholder: const Text(
+                        '筛选章节或文档…',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      padding: EdgeInsets.only(
+                        left: 9,
+                        right: reader.query.isEmpty
+                            ? 9
+                            : context.touch
+                            ? 48
+                            : 32,
+                      ),
+                      onChanged: reader.filter,
+                      leading: Icon(
+                        LucideIcons.search,
+                        size: 14,
+                        color: c.textMuted,
+                      ),
+                    ),
+                  ),
+                  if (reader.query.isNotEmpty)
+                    ReaderButton(LucideIcons.x, '清除筛选', _clear),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: items.isEmpty
+                ? Center(
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '没有匹配的文档',
+                            style: uiText(c.textSecondary, size: 13),
+                          ),
+                          ShadButton.ghost(
+                            onPressed: _clear,
+                            height: 48,
+                            foregroundColor: c.accent,
+                            child: const Text('清除筛选'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    controller: _list,
+                    itemExtent: extent,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    itemCount: items.length,
+                    itemBuilder: (_, i) => _row(items[i].$1, items[i].$2),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}

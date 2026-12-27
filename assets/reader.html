@@ -1,0 +1,661 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>EggplantMarkdown</title>
+  <link rel="stylesheet" href="markdown-preview.css" />
+</head>
+<body>
+  <div class="reader-shell" id="em-reader-shell">
+    <main id="em-reader-root" class="markdown-preview"></main>
+  </div>
+  <script src="markdown-preview.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      const root = document.documentElement;
+      const shell = document.getElementById('em-reader-shell');
+      const content = document.getElementById('em-reader-root');
+
+      let currentMode = 'markdown';
+      let lastScrollY = 0;
+      let lastActiveHeadingId = '';
+      let stateReportTimer = null;
+      let scrollRaf = null;
+      let findMatches = [];
+      let findIndex = -1;
+      let restoring = false;
+      let revision = 0;
+      let lastState = null;
+      let pendingRestore = null;
+      let userScrolled = false;
+
+      function postToFlutter(payload) {
+        try {
+          if (window.EggplantChannel && typeof window.EggplantChannel.postMessage === 'function') {
+            window.EggplantChannel.postMessage(JSON.stringify({ revision, ...payload }));
+          }
+        } catch (err) {
+          console.error('Bridge post failed:', err);
+        }
+      }
+
+      function applyAppearance({ theme, fontSize, maxWidth, gutter } = {}) {
+        if (theme === 'dark' || theme === 'light') {
+          root.setAttribute('data-theme', theme);
+        }
+        if (typeof fontSize === 'number' && fontSize >= 10 && fontSize <= 28) {
+          content.style.setProperty('--md-size', fontSize + 'px');
+        }
+        if (maxWidth !== undefined) {
+          shell.style.setProperty('--md-max-width', maxWidth ? (maxWidth + 'px') : 'none');
+        }
+        if (typeof gutter === 'number') {
+          content.style.setProperty('--md-gutter', gutter + 'px');
+          content.style.setProperty('--md-line-height', gutter === 16 ? '1.65' : '1.6');
+        }
+      }
+
+      function splitFrontmatter(markdown) {
+        if (!markdown || !markdown.startsWith('---')) {
+          return { frontmatter: null, body: markdown || '' };
+        }
+        const match = markdown.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+        if (!match) return { frontmatter: null, body: markdown };
+        const raw = match[1].trim();
+        const rows = [];
+        for (const line of raw.split(/\r?\n/)) {
+          const idx = line.indexOf(':');
+          if (idx <= 0) continue;
+          const key = line.slice(0, idx).trim();
+          const val = line.slice(idx + 1).trim();
+          if (key) rows.push([key, val]);
+        }
+        if (!rows.length) return { frontmatter: null, body: markdown };
+        return { frontmatter: rows, body: markdown.slice(match[0].length) };
+      }
+
+      function buildFrontmatterTable(rows) {
+        const wrap = document.createElement('div');
+        wrap.className = 'table-wrap';
+        const tbl = document.createElement('table');
+        tbl.className = 'frontmatter';
+        const tbody = document.createElement('tbody');
+        for (const [k, v] of rows) {
+          const tr = document.createElement('tr');
+          const th = document.createElement('th');
+          th.textContent = k;
+          const td = document.createElement('td');
+          td.textContent = v;
+          tr.append(th, td);
+          tbody.append(tr);
+        }
+        tbl.append(tbody);
+        wrap.append(tbl);
+        return wrap;
+      }
+
+      function firstNonWhitespaceChild(el) {
+        for (const child of el.childNodes) {
+          if (child.nodeType === Node.TEXT_NODE && !child.nodeValue.trim()) continue;
+          return child;
+        }
+        return null;
+      }
+
+      function enhanceTaskLists(container) {
+        for (const li of container.querySelectorAll('li')) {
+          const first = firstNonWhitespaceChild(li);
+          let targetNode = first;
+          if (first && first.nodeType === Node.ELEMENT_NODE && first.tagName === 'P') {
+            targetNode = firstNonWhitespaceChild(first);
+          }
+          if (!targetNode || targetNode.nodeType !== Node.TEXT_NODE) continue;
+          const m = targetNode.nodeValue.match(/^\s*\[([ xX])\]\s+/);
+          if (!m) continue;
+          li.classList.add('task-list-item');
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.disabled = true;
+          cb.checked = m[1].toLowerCase() === 'x';
+          targetNode.nodeValue = targetNode.nodeValue.slice(m[0].length);
+          targetNode.parentNode.insertBefore(cb, targetNode);
+        }
+      }
+
+      function wrapTables(container) {
+        for (const tbl of container.querySelectorAll('table')) {
+          if (tbl.parentElement && tbl.parentElement.classList.contains('table-wrap')) continue;
+          const wrap = document.createElement('div');
+          wrap.className = 'table-wrap';
+          tbl.parentNode.insertBefore(wrap, tbl);
+          wrap.appendChild(tbl);
+        }
+      }
+
+      function wrapCodeBlocks(container) {
+        for (const pre of container.querySelectorAll('pre')) {
+          if (pre.parentElement && pre.parentElement.classList.contains('code-block-wrap')) continue;
+          const wrap = document.createElement('div');
+          wrap.className = 'code-block-wrap';
+          pre.parentNode.insertBefore(wrap, pre);
+          wrap.appendChild(pre);
+          const btn = pre.querySelector(':scope > .code-block-copy-button');
+          if (btn) wrap.appendChild(btn);
+        }
+      }
+
+      function rewriteRelativeMedia(container, baseUrl) {
+        for (const img of container.querySelectorAll('img[src]')) {
+          const src = img.getAttribute('src');
+          if (baseUrl && src && !/^(?:https?:|data:|blob:|\/)/i.test(src)) {
+            try {
+              img.src = new URL(src, baseUrl).href;
+            } catch (_) {}
+          }
+          if (!img.complete) {
+            const visit = revision;
+            img.addEventListener('load', () => {
+              if (visit !== revision || userScrolled || !pendingRestore) return;
+              applyRestorePosition(pendingRestore.state, pendingRestore.targetAnchor);
+            }, { once: true });
+          }
+        }
+      }
+
+      function wireCopyButtons(container) {
+        for (const btn of container.querySelectorAll('.code-block-copy-button')) {
+          const wrap = btn.closest('.code-block-wrap') || btn.closest('pre');
+          const code = wrap ? wrap.querySelector('pre > code') : null;
+          if (!code) continue;
+          btn.addEventListener('click', () => {
+            postToFlutter({ type: 'copyText', text: code.textContent || '' });
+          });
+        }
+      }
+
+      function wireLinks(container) {
+        for (const a of container.querySelectorAll('a[href]')) {
+          a.addEventListener('click', (e) => {
+            e.preventDefault();
+            const href = a.getAttribute('href') || '';
+            postToFlutter({ type: 'linkTap', href });
+          });
+        }
+      }
+
+      function wireDetails(container) {
+        for (const d of container.querySelectorAll('details')) {
+          d.addEventListener('toggle', () => {
+            if (!restoring) {
+              lastState = captureReadingState();
+              scheduleStateReport();
+            }
+          });
+        }
+      }
+
+      function slugifyHeading(text) {
+        return (text || '').trim().toLowerCase()
+          .replace(/[^\p{L}\p{M}\p{N}_\s-]/gu, '')
+          .replace(/\s+/g, '-');
+      }
+
+      function ensureHeadingIds(container) {
+        const used = new Set(['em-reader-shell', 'em-reader-root']);
+        let fallbackSeq = 1;
+        for (const h of container.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+          let id = (h.getAttribute('id') || '').trim();
+          if (!id) id = slugifyHeading(h.textContent);
+          if (!id) id = 'section-' + fallbackSeq++;
+          let unique = id;
+          let suffix = 1;
+          while (used.has(unique)) {
+            unique = `${id}-${suffix++}`;
+          }
+          used.add(unique);
+          h.id = unique;
+        }
+      }
+
+      function extractHeadings(container) {
+        ensureHeadingIds(container);
+        const all = [...container.querySelectorAll('h1, h2, h3, h4')];
+        const hasSubHeadings = all.some(h => h.tagName === 'H2');
+        const list = [];
+        for (const h of all) {
+          const level = Number(h.tagName.slice(1));
+          if (hasSubHeadings && level === 1) continue;
+          list.push({
+            id: h.id,
+            level,
+            text: (h.textContent || '').trim(),
+          });
+        }
+        return list;
+      }
+
+      function expandDetailsAncestors(el) {
+        let opened = false;
+        let current = el ? el.parentElement : null;
+        while (current) {
+          if (current.tagName === 'DETAILS' && !current.open) {
+            current.open = true;
+            opened = true;
+          }
+          current = current.parentElement;
+        }
+        return opened;
+      }
+
+      function isVisibleBox(el) {
+        return !!(el && el.getClientRects && el.getClientRects().length > 0);
+      }
+
+      function getAnchorBlocks() {
+        if (currentMode === 'source') {
+          const gutter = content.querySelector('.source-gutter');
+          return gutter ? [...gutter.children] : [...content.children];
+        }
+        return [...content.querySelectorAll('h1, h2, h3, h4, h5, h6, p, pre, blockquote, table, details, ul, ol')];
+      }
+
+      function captureReadingState() {
+        const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+        const scrollRatio = maxScroll > 0 ? Math.min(1, Math.max(0, window.scrollY / maxScroll)) : 0;
+
+        let anchorHeadingId = '';
+        const headings = [...content.querySelectorAll('h1, h2, h3, h4')];
+        for (const h of headings) {
+          if (!isVisibleBox(h)) continue;
+          if (h.getBoundingClientRect().top <= 72) {
+            anchorHeadingId = h.id || '';
+          } else {
+            break;
+          }
+        }
+
+        let blockIndex = null, blockOffset = 0;
+        const blocks = getAnchorBlocks();
+        for (let i = 0; i < blocks.length; i++) {
+          if (!isVisibleBox(blocks[i])) continue;
+          const rect = blocks[i].getBoundingClientRect();
+          if (rect.bottom >= 24) {
+            blockIndex = i;
+            blockOffset = rect.top;
+            break;
+          }
+        }
+
+        const openDetailsIndexes = [];
+        const detailsList = [...content.querySelectorAll('details')];
+        detailsList.forEach((d, idx) => {
+          if (d.open) openDetailsIndexes.push(idx);
+        });
+
+        return {
+          anchorHeadingId,
+          blockIndex,
+          blockOffset,
+          scrollRatio,
+          openDetailsIndexes,
+        };
+      }
+
+      function findHeadingInContent(id) {
+        if (!id) return null;
+        const candidates = [id];
+        try {
+          const decoded = decodeURIComponent(id);
+          if (decoded !== id) candidates.push(decoded);
+        } catch (_) {}
+        const all = [...content.querySelectorAll('[id]')];
+        for (const c of candidates) {
+          const exact = all.find(el => el.id === c);
+          if (exact) return exact;
+        }
+        const lower = candidates[candidates.length - 1].trim().toLowerCase();
+        return all.find(el => el.id.toLowerCase() === lower) || null;
+      }
+
+      function scrollToHeading(id, smooth = true) {
+        if (!id) {
+          window.scrollTo(0, 0);
+          return true;
+        }
+        const target = findHeadingInContent(id);
+        if (!target) return false;
+        if (expandDetailsAncestors(target) && !restoring) {
+          lastState = captureReadingState();
+          scheduleStateReport();
+        }
+        target.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' });
+        return true;
+      }
+
+      function applyRestorePosition(state, targetAnchor) {
+        if (targetAnchor) {
+          if (scrollToHeading(targetAnchor, false)) return true;
+          return false;
+        }
+        if (!state) {
+          window.scrollTo(0, 0);
+          return true;
+        }
+        const blocks = getAnchorBlocks();
+        if (typeof state.blockIndex === 'number' && isVisibleBox(blocks[state.blockIndex])) {
+          window.scrollBy(0, blocks[state.blockIndex].getBoundingClientRect().top - (state.blockOffset || 0));
+          return true;
+        }
+        if (state.anchorHeadingId && scrollToHeading(state.anchorHeadingId, false)) {
+          return true;
+        }
+        if (typeof state.scrollRatio === 'number' && state.scrollRatio > 0) {
+          const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+          window.scrollTo(0, Math.round(maxScroll * state.scrollRatio));
+        } else {
+          window.scrollTo(0, 0);
+        }
+        return true;
+      }
+
+      function restoreReadingState(state, targetAnchor) {
+        restoring = true;
+        userScrolled = false;
+        pendingRestore = { state, targetAnchor };
+        try {
+          if (state && Array.isArray(state.openDetailsIndexes)) {
+            const detailsList = [...content.querySelectorAll('details')];
+            detailsList.forEach((d, i) => { d.open = state.openDetailsIndexes.includes(i); });
+          }
+
+          const found = applyRestorePosition(state, targetAnchor);
+          if (targetAnchor && !found) {
+            postToFlutter({ type: 'missingAnchor', id: targetAnchor });
+          }
+        } finally {
+          const visit = revision;
+          setTimeout(() => {
+            if (visit !== revision) return;
+            restoring = false;
+            lastState = captureReadingState();
+            lastScrollY = window.scrollY;
+            reportScrollSync();
+          }, 80);
+        }
+      }
+
+      function clearFind() {
+        for (const m of content.querySelectorAll('mark.em-find')) {
+          m.replaceWith(document.createTextNode(m.textContent || ''));
+        }
+        content.normalize();
+        findMatches = [];
+        findIndex = -1;
+        postToFlutter({ type: 'findResult', current: 0, total: 0 });
+      }
+
+      function jumpFind(idx) {
+        if (!findMatches.length) {
+          postToFlutter({ type: 'findResult', current: 0, total: 0 });
+          return;
+        }
+        for (const group of findMatches) {
+          for (const m of group) m.classList.remove('em-find-active');
+        }
+        findIndex = (idx + findMatches.length) % findMatches.length;
+        const activeGroup = findMatches[findIndex];
+        for (const m of activeGroup) m.classList.add('em-find-active');
+        const firstMark = activeGroup[0];
+        if (expandDetailsAncestors(firstMark)) {
+          lastState = captureReadingState();
+          scheduleStateReport();
+        }
+        firstMark.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        postToFlutter({ type: 'findResult', current: findIndex + 1, total: findMatches.length });
+      }
+
+      function findInContainer(container, lowerQuery, qLen) {
+        const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+        const segments = [];
+        let combined = '';
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          if (!node.nodeValue || !node.parentElement) continue;
+          if (node.parentElement.closest('button, script, style, .source-gutter')) continue;
+          const start = combined.length;
+          combined += node.nodeValue;
+          segments.push({ node, start, end: combined.length });
+        }
+        if (!segments.length) return;
+
+        const lowerCombined = combined.toLowerCase();
+        const hits = [];
+        let pos = 0;
+        let hit;
+        while ((hit = lowerCombined.indexOf(lowerQuery, pos)) !== -1) {
+          hits.push([hit, hit + qLen]);
+          pos = hit + qLen;
+        }
+        if (!hits.length) return;
+
+        // Build per-hit mark groups from right to left so DOM splits stay valid.
+        const groups = new Array(hits.length);
+        for (let hIdx = hits.length - 1; hIdx >= 0; hIdx--) {
+          const [hStart, hEnd] = hits[hIdx];
+          const groupMarks = [];
+          for (let sIdx = segments.length - 1; sIdx >= 0; sIdx--) {
+            const seg = segments[sIdx];
+            if (seg.end <= hStart || seg.start >= hEnd) continue;
+            const localStart = Math.max(0, hStart - seg.start);
+            const localEnd = Math.min(seg.node.nodeValue.length, hEnd - seg.start);
+            if (localEnd <= localStart) continue;
+
+            let target = seg.node;
+            if (localEnd < target.nodeValue.length) {
+              target.splitText(localEnd);
+            }
+            if (localStart > 0) {
+              target = target.splitText(localStart);
+            }
+            const mark = document.createElement('mark');
+            mark.className = 'em-find';
+            target.parentNode.insertBefore(mark, target);
+            mark.appendChild(target);
+            groupMarks.unshift(mark);
+          }
+          if (groupMarks.length) groups[hIdx] = groupMarks;
+        }
+        for (const g of groups) {
+          if (g && g.length) findMatches.push(g);
+        }
+      }
+
+      function findInPage(query) {
+        clearFind();
+        const q = (query || '').trim();
+        if (!q) return;
+        const lower = q.toLowerCase();
+
+        if (currentMode === 'source') {
+          const pre = content.querySelector('.source-pre');
+          if (pre) findInContainer(pre, lower, q.length);
+        } else {
+          const blocks = [...content.querySelectorAll('h1, h2, h3, h4, h5, h6, p, li, pre, summary, td, th')];
+          const roots = blocks.filter(el => !blocks.some(other => other !== el && other.contains(el)));
+          if (roots.length) {
+            for (const block of roots) findInContainer(block, lower, q.length);
+          } else {
+            findInContainer(content, lower, q.length);
+          }
+        }
+
+        if (findMatches.length) {
+          jumpFind(0);
+        } else {
+          postToFlutter({ type: 'findResult', current: 0, total: 0 });
+        }
+      }
+
+      function beginRender(opts) {
+        clearTimeout(stateReportTimer);
+        revision = opts.revision;
+        lastActiveHeadingId = '';
+        lastState = null;
+        pendingRestore = null;
+        userScrolled = false;
+        restoring = true;
+      }
+
+      function renderDocument(opts = {}) {
+        beginRender(opts);
+        currentMode = 'markdown';
+        content.className = 'markdown-preview';
+        applyAppearance(opts);
+        clearFind();
+
+        const { frontmatter, body } = splitFrontmatter(opts.markdown || '');
+        window.MarkdownPreview.render(content, body, { trustedHtml: true });
+        if (frontmatter) {
+          content.prepend(buildFrontmatterTable(frontmatter));
+        }
+
+        enhanceTaskLists(content);
+        wrapTables(content);
+        wrapCodeBlocks(content);
+        rewriteRelativeMedia(content, opts.baseUrl || '');
+        wireCopyButtons(content);
+        wireLinks(content);
+        wireDetails(content);
+
+        const headings = extractHeadings(content);
+        postToFlutter({ type: 'headings', headings });
+
+        requestAnimationFrame(() => {
+          if (revision !== opts.revision) return;
+          restoreReadingState(opts.restoreState || null, opts.targetAnchor || '');
+        });
+      }
+
+      function renderSourceCode(opts = {}) {
+        beginRender(opts);
+        currentMode = 'source';
+        content.className = 'source-viewer';
+        applyAppearance(opts);
+        clearFind();
+
+        const code = opts.code || '';
+        const lang = (opts.language || '').trim();
+        const tmp = document.createElement('div');
+        let fence = '```';
+        while (code.includes(fence)) fence += '`';
+        window.MarkdownPreview.render(tmp, `${fence}${lang}\n${code}${code.endsWith('\n') ? '' : '\n'}${fence}`, { trustedHtml: false });
+        const codeEl = tmp.querySelector('code');
+        const lineCount = Math.max(1, (code.endsWith('\n') ? code.slice(0, -1) : code).split('\n').length);
+
+        const gutter = document.createElement('div');
+        gutter.className = 'source-gutter';
+        gutter.setAttribute('aria-hidden', 'true');
+        const gutterFrag = document.createDocumentFragment();
+        for (let i = 1; i <= lineCount; i++) {
+          const ln = document.createElement('span');
+          ln.className = 'source-gutter-ln';
+          ln.textContent = String(i);
+          gutterFrag.appendChild(ln);
+        }
+        gutter.appendChild(gutterFrag);
+
+        const pre = document.createElement('pre');
+        pre.className = 'source-pre';
+        const innerCode = document.createElement('code');
+        innerCode.innerHTML = codeEl ? codeEl.innerHTML : '';
+        pre.appendChild(innerCode);
+
+        content.innerHTML = '';
+        content.append(gutter, pre);
+
+        restoreReadingState(opts.restoreState || null, '');
+        postToFlutter({ type: 'headings', headings: [] });
+      }
+
+      function scheduleStateReport() {
+        clearTimeout(stateReportTimer);
+        stateReportTimer = setTimeout(() => {
+          lastState = captureReadingState();
+          postToFlutter({ type: 'readingState', state: lastState });
+        }, 280);
+      }
+
+      function reportScrollSync() {
+        const y = window.scrollY;
+        const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+        const progress = maxScroll > 0 ? Math.min(1, Math.max(0, y / maxScroll)) : 0;
+        const delta = y - lastScrollY;
+        let direction = 'none';
+        if (!restoring && Math.abs(delta) >= 6) {
+          userScrolled = true;
+          pendingRestore = null;
+          direction = delta > 0 ? 'down' : 'up';
+          lastScrollY = y;
+        }
+
+        if (currentMode === 'markdown') {
+          const headings = [...content.querySelectorAll('h1, h2, h3, h4')];
+          let activeId = '';
+          for (const h of headings) {
+            if (!isVisibleBox(h)) continue;
+            if (!activeId) activeId = h.id || '';
+            if (h.getBoundingClientRect().top <= 84) activeId = h.id || activeId;
+            else break;
+          }
+          if (activeId !== lastActiveHeadingId) {
+            lastActiveHeadingId = activeId;
+            postToFlutter({ type: 'activeHeading', id: activeId });
+          }
+        }
+
+        postToFlutter({ type: 'scroll', y, progress, direction });
+        if (!restoring) {
+          lastState = captureReadingState();
+          scheduleStateReport();
+        }
+      }
+
+      window.addEventListener('scroll', () => {
+        if (scrollRaf) return;
+        scrollRaf = requestAnimationFrame(() => {
+          scrollRaf = null;
+          reportScrollSync();
+        });
+      }, { passive: true });
+
+      content.addEventListener('click', (e) => {
+        if (e.target.closest('a, button, summary, input, pre')) return;
+        const sel = window.getSelection();
+        if (sel && sel.toString().length > 0) return;
+        postToFlutter({ type: 'bodyTap' });
+      });
+
+      window.EggplantBridge = {
+        renderDocument,
+        renderSourceCode,
+        setAppearance(opts) {
+          const state = opts.resized && lastState ? lastState : captureReadingState();
+          applyAppearance(opts);
+          restoreReadingState(state);
+        },
+        scrollToHeading,
+        findInPage,
+        findNext: () => jumpFind(findIndex + 1),
+        findPrev: () => jumpFind(findIndex - 1),
+        clearFind,
+        captureReadingState,
+      };
+
+      postToFlutter({ type: 'ready' });
+    })();
+  </script>
+</body>
+</html>
