@@ -24,10 +24,7 @@ class FindBar extends StatelessWidget {
         children: [
           Flexible(
             child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: 360,
-                maxHeight: context.touch ? 48 : 34,
-              ),
+              constraints: const BoxConstraints(maxWidth: 360),
               child: ShadInput(
                 autofocus: true,
                 focusNode: focusNode,
@@ -36,9 +33,9 @@ class FindBar extends StatelessWidget {
                 onEditingComplete: () {},
                 onSubmitted: (_) => controller.nextMatch(),
                 onChanged: controller.search,
-                padding: const EdgeInsets.symmetric(
+                padding: EdgeInsets.symmetric(
                   horizontal: 10,
-                  vertical: 5,
+                  vertical: context.touch ? 13 : 7,
                 ),
                 placeholder: const Text(
                   '在本文中查找',

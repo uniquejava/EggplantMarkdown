@@ -205,39 +205,36 @@ class _DirectoryPanelState extends State<DirectoryPanel> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-            child: SizedBox(
-              height: context.touch ? 48 : 34,
-              child: Stack(
-                alignment: Alignment.centerRight,
-                children: [
-                  Positioned.fill(
-                    child: ShadInput(
-                      controller: _input,
-                      placeholder: const Text(
-                        '筛选章节或文档…',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      padding: EdgeInsets.only(
-                        left: 9,
-                        right: reader.query.isEmpty
-                            ? 9
-                            : context.touch
-                            ? 48
-                            : 32,
-                      ),
-                      onChanged: reader.filter,
-                      leading: Icon(
-                        LucideIcons.search,
-                        size: 14,
-                        color: c.textMuted,
-                      ),
-                    ),
+            child: Stack(
+              alignment: Alignment.centerRight,
+              children: [
+                ShadInput(
+                  controller: _input,
+                  placeholder: const Text(
+                    '筛选章节或文档…',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  if (reader.query.isNotEmpty)
-                    ReaderButton(LucideIcons.x, '清除筛选', _clear),
-                ],
-              ),
+                  padding: EdgeInsets.fromLTRB(
+                    10,
+                    context.touch ? 13 : 7,
+                    reader.query.isEmpty
+                        ? 10
+                        : context.touch
+                        ? 48
+                        : 32,
+                    context.touch ? 13 : 7,
+                  ),
+                  onChanged: reader.filter,
+                  leading: Icon(
+                    LucideIcons.search,
+                    size: 14,
+                    color: c.textMuted,
+                  ),
+                ),
+                if (reader.query.isNotEmpty)
+                  ReaderButton(LucideIcons.x, '清除筛选', _clear),
+              ],
             ),
           ),
           Expanded(

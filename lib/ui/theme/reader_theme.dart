@@ -345,13 +345,18 @@ abstract final class ReaderTheme {
         reverseDuration: Duration.zero,
       ),
       inputTheme: ShadInputTheme(
+        alignment: AlignmentDirectional.centerStart,
+        placeholderAlignment: AlignmentDirectional.centerStart,
+        crossAxisAlignment: CrossAxisAlignment.center,
         style: TextStyle(
           fontSize: 13,
+          height: 1.3,
           color: c.textPrimary,
           fontFamilyFallback: ReaderTypography.uiFontFallback,
         ),
         placeholderStyle: TextStyle(
           fontSize: 13,
+          height: 1.3,
           color: c.textMuted,
           fontFamilyFallback: ReaderTypography.uiFontFallback,
         ),
