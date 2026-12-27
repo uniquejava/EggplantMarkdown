@@ -42,7 +42,7 @@
         }
       }
 
-      function applyAppearance({ theme, fontSize, maxWidth, gutter } = {}) {
+      function applyAppearance({ theme, fontSize, maxWidth, gutter, topInset } = {}) {
         if (theme === 'dark' || theme === 'light') {
           root.setAttribute('data-theme', theme);
         }
@@ -51,6 +51,9 @@
         }
         if (maxWidth !== undefined) {
           shell.style.setProperty('--md-max-width', maxWidth ? (maxWidth + 'px') : 'none');
+        }
+        if (typeof topInset === 'number') {
+          content.style.setProperty('--md-top-inset', Math.max(0, topInset) + 'px');
         }
         if (typeof gutter === 'number') {
           content.style.setProperty('--md-gutter', gutter + 'px');

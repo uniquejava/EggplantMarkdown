@@ -86,7 +86,7 @@ body {
 
   box-sizing: border-box;
   margin: 0;
-  padding: 20px var(--md-gutter) 96px;
+  padding: calc(20px + var(--md-top-inset, 0px)) var(--md-gutter) 96px;
   background: var(--md-background);
   color: var(--md-foreground);
   font: 400 var(--md-size)/var(--md-line-height) var(--md-font);
@@ -102,7 +102,7 @@ body.markdown-preview { min-height: 100vh; }
   font-weight: 600;
   margin: 24px 0 14px;
   line-height: 1.28;
-  scroll-margin-top: 16px;
+  scroll-margin-top: calc(16px + var(--md-top-inset, 0px));
 }
 .markdown-preview h1 { font-size: 1.95em; margin-top: 0; }
 .markdown-preview h2 { font-size: 1.48em; }

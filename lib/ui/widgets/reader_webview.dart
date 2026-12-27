@@ -11,8 +11,12 @@ import '../../state/reader_controller.dart';
 import '../theme/reader_theme.dart';
 
 class ReaderWebView extends StatefulWidget {
-  const ReaderWebView({super.key, required this.controller});
+  const ReaderWebView({super.key, required this.controller, this.topInset = 0});
   final ReaderController controller;
+
+  /// Height of a toolbar overlaying the top of the web view. The page reserves
+  /// it as padding so the view itself never resizes when the toolbar toggles.
+  final double topInset;
 
   @override
   State<ReaderWebView> createState() => _ReaderWebViewState();
@@ -26,7 +30,7 @@ class _ReaderWebViewState extends State<ReaderWebView> implements ReaderBridge {
   bool _ready = false, _failed = false;
   int _rendered = -1;
   double _availableWidth = 0, _screenWidth = 0, _shortestSide = 0;
-  (double, double)? _layout;
+  (double, double, double)? _layout;
   ReaderPreferences? _preferences;
 
   @override
@@ -90,13 +94,14 @@ class _ReaderWebViewState extends State<ReaderWebView> implements ReaderBridge {
   void _sync() {
     if (!mounted || !_ready || reader.atHome || _availableWidth <= 0) return;
     final prefs = reader.preferences;
-    final layout = (_screenWidth, _availableWidth);
+    final layout = (_screenWidth, _availableWidth, widget.topInset);
     final opts = <String, dynamic>{
       'theme': prefs.isDark ? 'dark' : 'light',
       'fontSize': prefs.effectiveFontSize(_screenWidth),
       'maxWidth': prefs.comfortWidth && _screenWidth >= 600 && !reader.isSource
           ? 840
           : null,
+      'topInset': widget.topInset,
       'gutter': _screenWidth < 600
           ? 16
           : _shortestSide < 600
@@ -206,7 +211,7 @@ class _ReaderWebViewState extends State<ReaderWebView> implements ReaderBridge {
             );
           }
           if (_rendered != reader.revision ||
-              _layout != (_screenWidth, _availableWidth) ||
+              _layout != (_screenWidth, _availableWidth, widget.topInset) ||
               _preferences != reader.preferences) {
             WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
           }

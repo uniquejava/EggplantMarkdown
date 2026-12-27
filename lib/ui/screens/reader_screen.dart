@@ -338,13 +338,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
     );
   }
 
+  /// On phones the toolbar floats over the web view instead of sharing the
+  /// column with it, so hiding it never resizes the viewport mid-scroll.
+  bool get _overlayChrome =>
+      context.phone && !reader.isSource && !reader.find.isOpen;
+
+  double get _chromeHeight => context.touch ? 48 : context.titleBarHeight;
+
   Widget _chrome(bool folder) {
     final c = context.readerColors;
-    final hidden =
-        context.phone &&
-        !reader.isSource &&
-        reader.barHidden &&
-        !reader.find.isOpen;
+    final hidden = _overlayChrome && reader.barHidden;
     final height = context.titleBarHeight;
     return ClipRect(
       child: AnimatedAlign(
@@ -400,6 +403,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       builder: (context, _) {
         if (reader.atHome) return const SizedBox.shrink();
         final folder = reader.workspace!.isFolder && !reader.isSource;
+        final overlay = _overlayChrome;
         return CallbackShortcuts(
           bindings: _shortcuts(width),
           child: Focus(
@@ -445,7 +449,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     children: [
                       Column(
                         children: [
-                          _chrome(folder),
+                          overlay ? const SizedBox.shrink() : _chrome(folder),
                           if (phone || reader.busy)
                             SizedBox(
                               height: 2,
@@ -491,7 +495,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
                                   key: const ValueKey('body'),
                                   child:
                                       widget.webViewBuilder?.call(context) ??
-                                      ReaderWebView(controller: reader),
+                                      ReaderWebView(
+                                        controller: reader,
+                                        topInset: overlay ? _chromeHeight : 0,
+                                      ),
                                 ),
                                 if (wide &&
                                     !reader.isSource &&
@@ -512,6 +519,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
                           ),
                         ],
                       ),
+                      if (overlay)
+                        Positioned(
+                          top: 2, // below the reading-progress hairline
+                          left: 0,
+                          right: 0,
+                          child: _chrome(folder),
+                        ),
                       ReaderStatus(reader),
                     ],
                   ),
