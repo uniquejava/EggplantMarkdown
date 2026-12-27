@@ -9,6 +9,7 @@ import '../theme/reader_theme.dart';
 import '../widgets/appearance_panel.dart';
 import '../widgets/directory_panel.dart';
 import '../widgets/find_bar.dart';
+import '../widgets/github_panel.dart';
 import '../widgets/outline_panel.dart';
 import '../widgets/reader_controls.dart';
 import '../widgets/reader_webview.dart';
@@ -261,6 +262,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 )
               : _titleContent(c, folder, phone, workspace.name),
         ),
+        if (reader.isGitHub && !folder)
+          ReaderButton(
+            LucideIcons.gitBranch,
+            'GitHub 仓库',
+            () => showGitHubPanel(context, reader),
+          ),
         if (phone) ReaderButton(LucideIcons.listTree, '本文大纲', _outline),
         ReaderButton(
           LucideIcons.search,
@@ -404,130 +411,146 @@ class _ReaderScreenState extends State<ReaderScreen> {
         if (reader.atHome) return const SizedBox.shrink();
         final folder = reader.workspace!.isFolder && !reader.isSource;
         final overlay = _overlayChrome;
-        return CallbackShortcuts(
-          bindings: _shortcuts(width),
-          child: Focus(
-            autofocus: true,
-            child: PopScope(
-              canPop: false,
-              onPopInvokedWithResult: (didPop, _) {
-                if (!didPop) _back();
-              },
-              child: Scaffold(
-                key: _scaffold,
-                backgroundColor: c.readerBg,
-                drawerScrimColor: c.backdrop,
-                drawer: !wide && folder
-                    ? Drawer(
-                        width: phone ? math.min(320, width * .82) : 260,
-                        shape: const RoundedRectangleBorder(),
-                        backgroundColor: c.sidebarBg,
-                        child: SafeArea(
-                          child: DirectoryPanel(
-                            controller: reader,
-                            close: () => _scaffold.currentState?.closeDrawer(),
+        return GitHubTokenPrompt(
+          controller: reader,
+          child: CallbackShortcuts(
+            bindings: _shortcuts(width),
+            child: Focus(
+              autofocus: true,
+              child: PopScope(
+                canPop: false,
+                onPopInvokedWithResult: (didPop, _) {
+                  if (!didPop) _back();
+                },
+                child: Scaffold(
+                  key: _scaffold,
+                  backgroundColor: c.readerBg,
+                  drawerScrimColor: c.backdrop,
+                  drawer: !wide && folder
+                      ? Drawer(
+                          width: phone ? math.min(320, width * .82) : 260,
+                          shape: const RoundedRectangleBorder(),
+                          backgroundColor: c.sidebarBg,
+                          child: SafeArea(
+                            child: DirectoryPanel(
+                              key: ValueKey(reader.workspace!.location),
+                              controller: reader,
+                              onGitHub: () => showGitHubPanel(context, reader),
+                              close: () =>
+                                  _scaffold.currentState?.closeDrawer(),
+                            ),
                           ),
-                        ),
-                      )
-                    : null,
-                endDrawer: !phone && !wide && !reader.isSource
-                    ? Drawer(
-                        width: 310,
-                        shape: const RoundedRectangleBorder(),
-                        backgroundColor: c.sidebarBg,
-                        child: SafeArea(
-                          child: OutlinePanel(
-                            controller: reader,
-                            close: () =>
-                                _scaffold.currentState?.closeEndDrawer(),
+                        )
+                      : null,
+                  endDrawer: !phone && !wide && !reader.isSource
+                      ? Drawer(
+                          width: 310,
+                          shape: const RoundedRectangleBorder(),
+                          backgroundColor: c.sidebarBg,
+                          child: SafeArea(
+                            child: OutlinePanel(
+                              controller: reader,
+                              close: () =>
+                                  _scaffold.currentState?.closeEndDrawer(),
+                            ),
                           ),
-                        ),
-                      )
-                    : null,
-                body: SafeArea(
-                  child: Stack(
-                    children: [
-                      Column(
-                        children: [
-                          overlay ? const SizedBox.shrink() : _chrome(folder),
-                          if (phone || reader.busy)
-                            SizedBox(
-                              height: 2,
-                              child: reader.busy
-                                  ? LinearProgressIndicator(
-                                      color: c.accent,
-                                      backgroundColor: c.border,
-                                    )
-                                  : ValueListenableBuilder<double>(
-                                      valueListenable: reader.scrollProgress,
-                                      builder: (_, progress, _) => Align(
-                                        alignment: Alignment.centerLeft,
-                                        child: FractionallySizedBox(
-                                          widthFactor: progress,
-                                          child: ColoredBox(
-                                            color: c.accent.withValues(
-                                              alpha: .7,
+                        )
+                      : null,
+                  body: SafeArea(
+                    child: Stack(
+                      children: [
+                        Column(
+                          children: [
+                            overlay ? const SizedBox.shrink() : _chrome(folder),
+                            if (phone || reader.busy)
+                              SizedBox(
+                                height: 2,
+                                child: reader.busy
+                                    ? LinearProgressIndicator(
+                                        color: c.accent,
+                                        backgroundColor: c.border,
+                                      )
+                                    : ValueListenableBuilder<double>(
+                                        valueListenable: reader.scrollProgress,
+                                        builder: (_, progress, _) => Align(
+                                          alignment: Alignment.centerLeft,
+                                          child: FractionallySizedBox(
+                                            widthFactor: progress,
+                                            child: ColoredBox(
+                                              color: c.accent.withValues(
+                                                alpha: .7,
+                                              ),
+                                              child: const SizedBox.expand(),
                                             ),
-                                            child: const SizedBox.expand(),
                                           ),
                                         ),
                                       ),
-                                    ),
-                            ),
-                          if (reader.find.isOpen)
-                            FindBar(controller: reader, focusNode: _findFocus),
-                          Expanded(
-                            key: const ValueKey('readingArea'),
-                            child: Row(
-                              children: [
-                                if (wide && folder && _left && !_focus) ...[
-                                  SizedBox(
-                                    width: 260,
-                                    child: DirectoryPanel(controller: reader),
-                                  ),
-                                  VerticalDivider(
-                                    width: 1,
-                                    thickness: 1,
-                                    color: c.border,
-                                  ),
-                                ],
-                                Expanded(
-                                  key: const ValueKey('body'),
-                                  child:
-                                      widget.webViewBuilder?.call(context) ??
-                                      ReaderWebView(
+                              ),
+                            if (reader.find.isOpen)
+                              FindBar(
+                                controller: reader,
+                                focusNode: _findFocus,
+                              ),
+                            Expanded(
+                              key: const ValueKey('readingArea'),
+                              child: Row(
+                                children: [
+                                  if (wide && folder && _left && !_focus) ...[
+                                    SizedBox(
+                                      width: 260,
+                                      child: DirectoryPanel(
+                                        key: ValueKey(
+                                          reader.workspace!.location,
+                                        ),
                                         controller: reader,
-                                        topInset: overlay ? _chromeHeight : 0,
+                                        onGitHub: () =>
+                                            showGitHubPanel(context, reader),
                                       ),
-                                ),
-                                if (wide &&
-                                    !reader.isSource &&
-                                    _right &&
-                                    !_focus) ...[
-                                  VerticalDivider(
-                                    width: 1,
-                                    thickness: 1,
-                                    color: c.border,
+                                    ),
+                                    VerticalDivider(
+                                      width: 1,
+                                      thickness: 1,
+                                      color: c.border,
+                                    ),
+                                  ],
+                                  Expanded(
+                                    key: const ValueKey('body'),
+                                    child:
+                                        widget.webViewBuilder?.call(context) ??
+                                        ReaderWebView(
+                                          controller: reader,
+                                          topInset: overlay ? _chromeHeight : 0,
+                                        ),
                                   ),
-                                  SizedBox(
-                                    width: width >= 1440 ? 276 : 256,
-                                    child: OutlinePanel(controller: reader),
-                                  ),
+                                  if (wide &&
+                                      !reader.isSource &&
+                                      _right &&
+                                      !_focus) ...[
+                                    VerticalDivider(
+                                      width: 1,
+                                      thickness: 1,
+                                      color: c.border,
+                                    ),
+                                    SizedBox(
+                                      width: width >= 1440 ? 276 : 256,
+                                      child: OutlinePanel(controller: reader),
+                                    ),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                      if (overlay)
-                        Positioned(
-                          top: 2, // below the reading-progress hairline
-                          left: 0,
-                          right: 0,
-                          child: _chrome(folder),
+                          ],
                         ),
-                      ReaderStatus(reader),
-                    ],
+                        if (overlay)
+                          Positioned(
+                            top: 2, // below the reading-progress hairline
+                            left: 0,
+                            right: 0,
+                            child: _chrome(folder),
+                          ),
+                        ReaderStatus(reader),
+                      ],
+                    ),
                   ),
                 ),
               ),

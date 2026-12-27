@@ -94,9 +94,14 @@ String sourceLanguage(String path) =>
     _languages[sourceBadge(path)] ?? 'plaintext';
 
 class LinkResolver {
-  const LinkResolver(this.exists, {this.kind = WorkspaceKind.folder});
+  const LinkResolver(
+    this.exists, {
+    this.kind = WorkspaceKind.folder,
+    this.notFoundMessage,
+  });
   final Future<bool> Function(String) exists;
   final WorkspaceKind kind;
+  final String? notFoundMessage;
 
   ResolvedLink _invalid(String reason) =>
       ResolvedLink(LinkKind.invalidLink, reason: reason);
@@ -177,7 +182,8 @@ class LinkResolver {
       return ResolvedLink(LinkKind.markdown, relPath: readme, anchor: anchor);
     }
     return _invalid(
-      directory ? '目录不存在或缺少 README.md：$path' : '找不到文件或目录首页：$path',
+      notFoundMessage ??
+          (directory ? '目录不存在或缺少 README.md：$path' : '找不到文件或目录首页：$path'),
     );
   }
 }

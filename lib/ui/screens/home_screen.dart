@@ -4,6 +4,7 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import '../../domain/models.dart';
 import '../../state/reader_controller.dart';
 import '../theme/reader_theme.dart';
+import '../widgets/github_panel.dart';
 import '../widgets/reader_controls.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -15,130 +16,167 @@ class HomeScreen extends StatelessWidget {
     final c = context.readerColors;
     return ListenableBuilder(
       listenable: controller,
-      builder: (context, _) => Scaffold(
-        backgroundColor: c.canvasBg,
-        body: SafeArea(
-          child: Stack(
-            children: [
-              CustomScrollView(
-                slivers: [
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: Center(
-                      child: Container(
-                        constraints: const BoxConstraints(maxWidth: 608),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 24,
-                          vertical: 40,
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 54,
-                              height: 54,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: c.accentSoft,
-                                border: Border.all(color: c.accentBorder),
-                                borderRadius: BorderRadius.circular(
-                                  ReaderRadii.sheet,
-                                ),
-                              ),
-                              child: Icon(
-                                LucideIcons.bookOpen,
-                                color: c.accent,
-                                size: 26,
-                              ),
-                            ),
-                            const SizedBox(height: 15),
-                            Text(
-                              'EggplantMarkdown',
-                              style: uiText(
-                                c.textPrimary,
-                                size: 22,
-                                weight: FontWeight.w600,
-                                height: 1.3,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              '本地只读 Markdown 阅读器',
-                              style: uiText(
-                                c.textSecondary,
-                                size: 13,
-                                weight: FontWeight.w400,
-                              ),
-                            ),
-                            const SizedBox(height: 28),
-                            Wrap(
-                              spacing: 12,
-                              runSpacing: 12,
-                              alignment: WrapAlignment.center,
-                              children: [
-                                ShadButton(
-                                  width: context.phone ? double.infinity : 200,
-                                  height: 48,
-                                  leading: const Icon(
-                                    LucideIcons.folderOpen,
-                                    size: 17,
+      builder: (context, _) => GitHubTokenPrompt(
+        controller: controller,
+        child: Scaffold(
+          backgroundColor: c.canvasBg,
+          body: SafeArea(
+            child: Stack(
+              children: [
+                CustomScrollView(
+                  slivers: [
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Center(
+                        child: Container(
+                          constraints: const BoxConstraints(maxWidth: 608),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 24,
+                            vertical: 40,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 54,
+                                height: 54,
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: c.accentSoft,
+                                  border: Border.all(color: c.accentBorder),
+                                  borderRadius: BorderRadius.circular(
+                                    ReaderRadii.sheet,
                                   ),
-                                  enabled: !controller.busy,
-                                  onPressed: () =>
-                                      controller.pick(WorkspaceKind.folder),
-                                  child: const Text('打开文件夹'),
                                 ),
-                                ShadButton.outline(
-                                  width: context.phone ? double.infinity : 200,
-                                  height: 48,
-                                  backgroundColor: c.surfaceElevated,
-                                  hoverBackgroundColor: c.hoverBg,
-                                  foregroundColor: c.textPrimary,
-                                  hoverForegroundColor: c.textPrimary,
-                                  leading: const Icon(
-                                    LucideIcons.fileText,
-                                    size: 17,
+                                child: Icon(
+                                  LucideIcons.bookOpen,
+                                  color: c.accent,
+                                  size: 26,
+                                ),
+                              ),
+                              const SizedBox(height: 15),
+                              Text(
+                                'EggplantMarkdown',
+                                style: uiText(
+                                  c.textPrimary,
+                                  size: 22,
+                                  weight: FontWeight.w600,
+                                  height: 1.3,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                '只读 Markdown 阅读器',
+                                style: uiText(
+                                  c.textSecondary,
+                                  size: 13,
+                                  weight: FontWeight.w400,
+                                ),
+                              ),
+                              const SizedBox(height: 28),
+                              Wrap(
+                                spacing: 12,
+                                runSpacing: 12,
+                                alignment: WrapAlignment.center,
+                                children: [
+                                  for (final button in <Widget>[
+                                    ShadButton(
+                                      width: context.phone
+                                          ? double.infinity
+                                          : null,
+                                      height: 48,
+                                      leading: const Icon(
+                                        LucideIcons.folderOpen,
+                                        size: 17,
+                                      ),
+                                      enabled: !controller.busy,
+                                      onPressed: () =>
+                                          controller.pick(WorkspaceKind.folder),
+                                      child: const Text('打开文件夹'),
+                                    ),
+                                    ShadButton.outline(
+                                      width: context.phone
+                                          ? double.infinity
+                                          : null,
+                                      height: 48,
+                                      backgroundColor: c.surfaceElevated,
+                                      hoverBackgroundColor: c.hoverBg,
+                                      foregroundColor: c.textPrimary,
+                                      hoverForegroundColor: c.textPrimary,
+                                      leading: const Icon(
+                                        LucideIcons.fileText,
+                                        size: 17,
+                                      ),
+                                      enabled: !controller.busy,
+                                      onPressed: () =>
+                                          controller.pick(WorkspaceKind.file),
+                                      child: const Text('打开单个文件'),
+                                    ),
+                                    ShadButton.outline(
+                                      width: context.phone
+                                          ? double.infinity
+                                          : null,
+                                      height: 48,
+                                      backgroundColor: c.surfaceElevated,
+                                      hoverBackgroundColor: c.hoverBg,
+                                      foregroundColor: c.textPrimary,
+                                      hoverForegroundColor: c.textPrimary,
+                                      leading: const Icon(
+                                        LucideIcons.folderGit2,
+                                        size: 17,
+                                      ),
+                                      enabled: !controller.busy,
+                                      onPressed: () => showGitHubOpenDialog(
+                                        context,
+                                        controller,
+                                      ),
+                                      child: const Text('从 GitHub 打开'),
+                                    ),
+                                  ])
+                                    // Equal widths on wide screens, but let a
+                                    // longer label grow instead of clipping.
+                                    ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        minWidth: context.phone ? 0 : 168,
+                                      ),
+                                      child: button,
+                                    ),
+                                ],
+                              ),
+                              if (controller.recent.isNotEmpty) ...[
+                                const SizedBox(height: 32),
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(
+                                    '最近打开',
+                                    style: uiText(c.textSecondary, size: 12.5),
                                   ),
-                                  enabled: !controller.busy,
-                                  onPressed: () =>
-                                      controller.pick(WorkspaceKind.file),
-                                  child: const Text('打开单个文件'),
                                 ),
+                                for (final record in controller.recent)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 10),
+                                    child: _RecentCard(
+                                      controller: controller,
+                                      record: record,
+                                    ),
+                                  ),
                               ],
-                            ),
-                            if (controller.recent.isNotEmpty) ...[
-                              const SizedBox(height: 32),
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: Text(
-                                  '最近打开',
-                                  style: uiText(c.textSecondary, size: 12.5),
-                                ),
-                              ),
-                              for (final record in controller.recent)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 10),
-                                  child: _RecentCard(
-                                    controller: controller,
-                                    record: record,
-                                  ),
-                                ),
                             ],
-                          ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-              if (controller.busy)
-                LinearProgressIndicator(
-                  color: c.accent,
-                  backgroundColor: c.border,
-                  minHeight: 2,
+                  ],
                 ),
-              ReaderStatus(controller),
-            ],
+                if (controller.busy)
+                  LinearProgressIndicator(
+                    color: c.accent,
+                    backgroundColor: c.border,
+                    minHeight: 2,
+                  ),
+                ReaderStatus(controller),
+              ],
+            ),
           ),
         ),
       ),
@@ -164,7 +202,13 @@ class _RecentCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.readerColors;
-    final location = record.location.startsWith('content://')
+    final gh = GitHubLocation.tryParse(
+      record.location,
+      isFile: !record.isFolder,
+    );
+    final location = gh != null
+        ? gh.display
+        : record.location.startsWith('content://')
         ? (Uri.parse(record.location).pathSegments.lastOrNull ??
                   record.location)
               .replaceFirst('primary:', '内部存储/')
@@ -193,7 +237,11 @@ class _RecentCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(ReaderRadii.control),
               ),
               child: Icon(
-                record.isFolder ? LucideIcons.folder : LucideIcons.fileText,
+                !record.isFolder
+                    ? LucideIcons.fileText
+                    : gh != null
+                    ? LucideIcons.folderGit2
+                    : LucideIcons.folder,
                 size: 18,
                 color: record.isFolder ? c.accent : c.textSecondary,
               ),

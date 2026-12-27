@@ -10,6 +10,11 @@ class PersistenceStore {
   static Future<PersistenceStore> open() async =>
       PersistenceStore(await SharedPreferences.getInstance());
 
+  String? get gitHubLogin => _prefs.getString('github.login');
+  Future<bool> saveGitHubLogin(String? login) => login == null
+      ? _prefs.remove('github.login')
+      : _prefs.setString('github.login', login);
+
   T? _read<T>(String key, T Function(Json) parse) {
     try {
       final value = _prefs.getString(key);

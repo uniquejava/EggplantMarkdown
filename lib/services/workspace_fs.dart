@@ -6,6 +6,11 @@ import 'package:path/path.dart' as p;
 
 import '../domain/document_tree_builder.dart';
 import '../domain/models.dart';
+import 'github_api.dart';
+import 'github_cache.dart';
+import 'github_workspace_fs.dart';
+
+export 'github_workspace_fs.dart';
 
 const _storage = MethodChannel('com.eggplant.markdown/storage');
 
@@ -13,10 +18,18 @@ abstract class WorkspaceFs {
   WorkspaceFs(this.record);
   final WorkspaceRecord record;
 
-  factory WorkspaceFs.forRecord(WorkspaceRecord record) =>
-      record.location.startsWith('content://')
-      ? AndroidSafWorkspaceFs(record)
-      : IoWorkspaceFs(record);
+  factory WorkspaceFs.forRecord(
+    WorkspaceRecord record, {
+    GitHubApi? gitHubApi,
+    GitHubCache? gitHubCache,
+  }) {
+    if (record.location.startsWith('github://')) {
+      return GitHubWorkspaceFs(record, api: gitHubApi, cache: gitHubCache);
+    }
+    return record.location.startsWith('content://')
+        ? AndroidSafWorkspaceFs(record)
+        : IoWorkspaceFs(record);
+  }
 
   static Future<WorkspaceRecord?> pick(WorkspaceKind kind) async {
     final folder = kind == WorkspaceKind.folder;

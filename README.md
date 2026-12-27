@@ -1,6 +1,6 @@
 # EggplantMarkdown
 
-面向手机、平板（及 macOS 同源运行）的本地只读 Markdown 阅读器，使用 Flutter 构建。默认深色模式，复刻 VS Code 原生 Markdown 预览（Dark Purple - Webstorm）排版与语法高亮。
+面向手机、平板（及 macOS 同源运行）的只读 Markdown 阅读器，使用 Flutter 构建。可以打开本地文件夹或单个文件，也可以粘贴 GitHub 链接直接阅读仓库：公开仓库无需登录，私有仓库填写一次只读 Token 即可。默认深色模式，复刻 VS Code 原生 Markdown 预览（Dark Purple - Webstorm）排版与语法高亮。
 
 - [产品需求文档（v1）](docs/requirements.md)
 - [整体 UI 设计规范](docs/ui-design.md)

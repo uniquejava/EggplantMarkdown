@@ -7,9 +7,17 @@ import '../theme/reader_theme.dart';
 import 'reader_controls.dart';
 
 class DirectoryPanel extends StatefulWidget {
-  const DirectoryPanel({super.key, required this.controller, this.close});
+  const DirectoryPanel({
+    super.key,
+    required this.controller,
+    this.close,
+    this.onGitHub,
+  });
   final ReaderController controller;
   final VoidCallback? close;
+
+  /// Opens the repository panel for GitHub workspaces.
+  final VoidCallback? onGitHub;
   @override
   State<DirectoryPanel> createState() => _DirectoryPanelState();
 }
@@ -155,6 +163,7 @@ class _DirectoryPanelState extends State<DirectoryPanel> {
   @override
   Widget build(BuildContext context) {
     final c = context.readerColors;
+    final gh = reader.gitHub;
     final changed = _selectedPath != reader.relPath;
     if (changed) {
       _selectedPath = reader.relPath;
@@ -186,7 +195,11 @@ class _DirectoryPanelState extends State<DirectoryPanel> {
             padding: const EdgeInsets.fromLTRB(16, 10, 8, 6),
             child: Row(
               children: [
-                Icon(LucideIcons.folder, size: 16, color: c.accent),
+                Icon(
+                  gh == null ? LucideIcons.folder : LucideIcons.folderGit2,
+                  size: 16,
+                  color: c.accent,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -203,6 +216,57 @@ class _DirectoryPanelState extends State<DirectoryPanel> {
               ],
             ),
           ),
+          if (gh != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: ReaderRow(
+                background: c.surfaceSubtle,
+                onTap: () {
+                  widget.close?.call();
+                  widget.onGitHub?.call();
+                },
+                child: SizedBox(
+                  height: context.touch ? 40 : 30,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Row(
+                      children: [
+                        Icon(
+                          LucideIcons.gitBranch,
+                          size: 13,
+                          color: c.textMuted,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            gh.ref,
+                            style: uiText(c.textSecondary, size: 12.5),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (reader.gitHubCommit != null) ...[
+                          Text('  ·  ', style: uiText(c.textMuted, size: 12.5)),
+                          Text(
+                            reader.gitHubCommit!,
+                            style: ReaderTypography.mono(
+                              c.textMuted,
+                              size: 11.5,
+                            ),
+                          ),
+                        ],
+                        const Spacer(),
+                        Icon(
+                          LucideIcons.chevronRight,
+                          size: 13,
+                          color: c.textMuted,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
             child: ConstrainedBox(

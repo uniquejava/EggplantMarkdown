@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -10,8 +11,13 @@ import '../domain/history_stack.dart';
 import '../domain/link_resolver.dart';
 import '../domain/models.dart';
 import '../domain/natural_sort.dart';
+import '../services/github_api.dart';
+import '../services/github_cache.dart';
+import '../services/github_token_store.dart';
 import '../services/persistence_store.dart';
 import '../services/workspace_fs.dart';
+
+export '../services/github_location.dart' show GitHubLocation;
 
 typedef _LoadedDocument = ({String path, String text, int modified});
 
@@ -38,13 +44,42 @@ class ReaderController extends ChangeNotifier {
   ReaderController(
     this.store, {
     this.picker = WorkspaceFs.pick,
-    this.openFs = WorkspaceFs.forRecord,
+    WorkspaceFs Function(WorkspaceRecord)? openFs,
+    GitHubTokenStore? tokenStore,
+    http.Client? httpClient,
+    GitHubCache? gitHubCache,
   }) : preferences = store.preferences,
-       recent = store.recent;
+       recent = store.recent,
+       _tokenStore = tokenStore ?? const SecureGitHubTokenStore(),
+       _api = GitHubApi(client: httpClient),
+       _cache = gitHubCache ?? GitHubCache() {
+    this.openFs =
+        openFs ??
+        (record) =>
+            WorkspaceFs.forRecord(record, gitHubApi: _api, gitHubCache: _cache);
+  }
 
   final PersistenceStore store;
   final Future<WorkspaceRecord?> Function(WorkspaceKind) picker;
-  final WorkspaceFs Function(WorkspaceRecord) openFs;
+  late final WorkspaceFs Function(WorkspaceRecord) openFs;
+  final GitHubTokenStore _tokenStore;
+  final GitHubApi _api;
+  final GitHubCache _cache;
+  int _tokenSequence = 0;
+  Future<void> _savingToken = Future.value();
+  Future<void> Function()? _pendingOpen;
+  final tokenRequest = ValueNotifier<int>(0);
+  bool hasGitHubToken = false;
+  String? gitHubLogin;
+  GitHubWorkspaceFs? get _githubFs =>
+      fs is GitHubWorkspaceFs ? fs as GitHubWorkspaceFs : null;
+  bool get isGitHub => _githubFs != null;
+  GitHubLocation? get gitHub => _githubFs?.location;
+  String? get gitHubCommit {
+    final sha = _githubFs?.commit;
+    return sha != null && sha.length > 7 ? sha.substring(0, 7) : sha;
+  }
+
   ReaderPreferences preferences;
   List<WorkspaceRecord> recent;
   WorkspaceRecord? workspace;
@@ -97,12 +132,177 @@ class ReaderController extends ChangeNotifier {
   Future<void> initialize({
     String initialPath = const String.fromEnvironment('INITIAL_PATH'),
   }) async {
+    final sequence = _tokenSequence;
+    try {
+      final token = await _tokenStore.read();
+      if (sequence == _tokenSequence) _api.token = token;
+    } on MissingPluginException {
+      // Local workspaces also run in tests without platform plugins.
+    } on PlatformException {
+      // A locked Keychain must not block local or anonymous reading.
+    }
+    if (_disposed) return;
+    hasGitHubToken = _api.hasToken;
+    gitHubLogin = hasGitHubToken ? store.gitHubLogin : null;
+    _notify();
     if (initialPath.isNotEmpty) {
       await openWorkspace(await IoWorkspaceFs.fromPath(initialPath));
     } else if (recent.isNotEmpty) {
       await openWorkspace(recent.first);
     }
   }
+
+  void cancelGitHubTokenRequest() => _pendingOpen = null;
+
+  Future<bool> setGitHubToken(String? token) async {
+    final sequence = ++_tokenSequence;
+    final value = token?.trim();
+    final next = value == null || value.isEmpty ? null : value;
+    final String? login;
+    try {
+      login = next == null ? null : await _api.validate(next);
+    } on Exception {
+      return false;
+    }
+    // Validations may overlap. Once a write starts, keep both stores and the
+    // active credentials in order before allowing another write.
+    if (sequence != _tokenSequence || _disposed) return false;
+    final previous = _savingToken;
+    final done = Completer<void>();
+    _savingToken = done.future;
+    final Future<void> Function()? retry;
+    try {
+      await previous;
+      if (sequence != _tokenSequence || _disposed) return false;
+      await _tokenStore.write(next);
+      await store.saveGitHubLogin(login);
+      final clearPrivateData =
+          next == null ||
+          (hasGitHubToken && (gitHubLogin == null || gitHubLogin != login));
+      _api.token = next;
+      hasGitHubToken = _api.hasToken;
+      gitHubLogin = login;
+      retry = _pendingOpen;
+      cancelGitHubTokenRequest();
+      if (clearPrivateData) {
+        final cleared = _cache.clear();
+        // A pending open or refresh must not block credential revocation.
+        if (isGitHub) await (busy ? _goHome() : home());
+        await cleared;
+      }
+    } on Exception {
+      return false;
+    } finally {
+      done.complete();
+    }
+    if (sequence != _tokenSequence || _disposed) return false;
+    if (login == null) {
+      status('已移除 GitHub Token');
+    } else {
+      if (retry != null) await retry();
+      if (sequence != _tokenSequence) return false;
+      if (retry == null || message == null) status('已连接 GitHub 账号 $login');
+    }
+    return true;
+  }
+
+  static const _expiredToken = 'GitHub Token 已失效，请重新填写';
+  static const _truncatedTree = '仓库文件过多，目录可能不完整';
+  static String _missingGitHubPath(bool truncated) =>
+      truncated ? _truncatedTree : '仓库中找不到该文件';
+
+  void _gitHubError(
+    GitHubException error, {
+    Future<void> Function()? retry,
+    bool refreshing = false,
+  }) {
+    final text = switch (error) {
+      GitHubUrlError() => '无法识别的 GitHub 地址，请粘贴仓库、目录或 .md 文件链接',
+      GitHubAuthRequired() => '仓库不存在或需要授权访问',
+      GitHubTokenInvalid() => _expiredToken,
+      GitHubNotFound() => '找不到该仓库、分支或文件，或 Token 未授权访问此仓库',
+      GitHubPathNotFound(:final truncated) => _missingGitHubPath(truncated),
+      GitHubRateLimited() =>
+        'GitHub 请求过于频繁，请稍后再试${hasGitHubToken ? "" : "，或填写 Token 提高额度"}',
+      GitHubNetworkError() =>
+        refreshing ? '刷新失败，仍显示上次读取的内容' : '无法连接 GitHub，请检查网络',
+    };
+    if (error is GitHubUrlError ||
+        error is GitHubPathNotFound ||
+        error is GitHubNetworkError ||
+        (error is GitHubRateLimited && hasGitHubToken)) {
+      status(text);
+      return;
+    }
+    _pendingOpen = retry;
+    _promptForToken(text);
+  }
+
+  void _promptForToken(String text) {
+    status(
+      text,
+      label: '填写 Token',
+      action: () {
+        if (!_disposed) tokenRequest.value++;
+      },
+    );
+  }
+
+  Future<void> openGitHub(String url) => _navigate(() async {
+    final source = await GitHubWorkspaceFs.fromUrl(
+      GitHubUrl.parse(url),
+      _api,
+      _cache,
+    );
+    await _openRecord(source.record, source: source);
+  }, retryGitHub: () => openGitHub(url));
+
+  /// Propagate GitHub errors to the branch picker. A result or failure for
+  /// a workspace that is no longer current becomes an empty list.
+  Future<List<String>> listGitHubBranches() async {
+    final source = _githubFs;
+    if (source == null) return [];
+    try {
+      final names = await source.branches();
+      return identical(source, fs) ? names : [];
+    } on GitHubRequestCancelled {
+      return [];
+    } on GitHubException {
+      if (!identical(source, fs)) return [];
+      rethrow;
+    }
+  }
+
+  Future<void> switchGitHubBranch(String ref) {
+    // Switching accounts closes the old workspace before an auth retry.
+    final location = gitHub;
+    final path = relPath;
+    Future<void> openBranch() => _navigate(() async {
+      if (location == null || location.ref == ref) return;
+      await _openRecord(location.withRef(ref).toRecord(), preferredPath: path);
+    }, retryGitHub: openBranch);
+
+    return openBranch();
+  }
+
+  Future<void> refreshGitHub() => _navigate(() async {
+    final source = _githubFs;
+    if (source == null) return;
+    final changed = await source.refresh(
+      reload: () => _openWorkspace(
+        workspace!,
+        source,
+        null,
+        preferredPath: relPath,
+        refreshing: true,
+      ),
+    );
+    if (changed && source.truncated) {
+      status(_truncatedTree);
+    } else {
+      status(changed ? '已更新到最新提交 $gitHubCommit' : '已是最新提交');
+    }
+  }, refreshing: true);
 
   Future<void> pick(WorkspaceKind kind, {String? continueLink}) async {
     try {
@@ -136,16 +336,38 @@ class ReaderController extends ChangeNotifier {
   Future<void> _navigate(
     Future<void> Function() task, {
     WorkspaceRecord? selecting,
+    Future<void> Function()? retryGitHub,
+    bool refreshing = false,
   }) async {
+    cancelGitHubTokenRequest();
     if (busy || _disposed) return;
     busy = true;
     dismissStatus();
+    final generation = _api.tokenGeneration;
+    final previous = _githubFs;
+    final wasAnonymous = previous?.anonymousFallback == true;
     try {
       await task();
+      if (_githubFs?.anonymousFallback == true &&
+          (previous != fs || !wasAnonymous)) {
+        _promptForToken(_expiredToken);
+      }
+    } on GitHubRequestCancelled {
+      // The credential change owns the status and navigation now.
+    } on GitHubException catch (error) {
+      if (generation != _api.tokenGeneration) return;
+      _gitHubError(error, retry: retryGitHub, refreshing: refreshing);
     } on FormatException {
+      if (generation != _api.tokenGeneration) return;
       status('文件不是可读的 UTF-8 文本，无法打开。');
     } catch (_) {
+      if (generation != _api.tokenGeneration) return;
       final record = selecting ?? workspace;
+      if (retryGitHub != null ||
+          record?.location.startsWith('github://') == true) {
+        _gitHubError(const GitHubNetworkError(), refreshing: refreshing);
+        return;
+      }
       status(
         '无法读取「${record?.name ?? relPath}」，文件可能已移动或授权已失效。',
         label: '重新选择',
@@ -158,26 +380,84 @@ class ReaderController extends ChangeNotifier {
   }
 
   Future<void> openWorkspace(WorkspaceRecord record, {String? continueLink}) =>
-      _navigate(() async {
-        if (!record.isFolder && !isMarkdown(record.name)) {
-          status('请选择 .md 或 .markdown 文件');
-          return;
-        }
-        final source = openFs(record);
+      _navigate(
+        () => _openRecord(record, continueLink: continueLink),
+        selecting: record,
+        retryGitHub: record.location.startsWith('github://')
+            ? () => openWorkspace(record, continueLink: continueLink)
+            : null,
+      );
+
+  Future<void> _openRecord(
+    WorkspaceRecord record, {
+    WorkspaceFs? source,
+    String? continueLink,
+    String? preferredPath,
+  }) async {
+    if (!record.isFolder && !isMarkdown(record.name)) {
+      status('请选择 .md 或 .markdown 文件');
+      return;
+    }
+    source ??= openFs(record);
+    try {
+      if (source is GitHubWorkspaceFs) await source.initialize();
+      await _openWorkspace(
+        record,
+        source,
+        continueLink,
+        preferredPath: preferredPath,
+      );
+      if (source is GitHubWorkspaceFs && source.truncated) {
+        status(_truncatedTree);
+      }
+    } finally {
+      if (!identical(fs, source)) await source.close();
+    }
+  }
+
+  Future<void> _scanGitHubTitles(
+    GitHubWorkspaceFs source,
+    Map<String, String?> titles,
+    _LoadedDocument initial,
+  ) async {
+    if (titles.containsKey(initial.path)) {
+      titles[initial.path] = extractFirstH1(initial.text);
+    }
+    // Workers take the next path synchronously, then yield during the read.
+    final paths = titles.keys.take(300).iterator;
+    Future<void> worker() async {
+      while (paths.moveNext()) {
+        final path = paths.current;
+        if (path == initial.path) continue;
         try {
-          await _openWorkspace(record, source, continueLink);
-        } finally {
-          if (!identical(fs, source)) await source.close();
+          final text = await _readText(
+            source,
+            path,
+            cachedOnly: source.offline,
+          );
+          titles[path] = extractFirstH1(text);
+        } on GitHubRequestCancelled {
+          rethrow;
+        } catch (_) {
+          // A missing title keeps the filename until the document is opened.
         }
-      }, selecting: record);
+      }
+    }
+
+    await Future.wait(List.generate(8, (_) => worker()));
+  }
 
   Future<void> _openWorkspace(
     WorkspaceRecord record,
     WorkspaceFs source,
-    String? continueLink,
-  ) async {
+    String? continueLink, {
+    String? preferredPath,
+    bool refreshing = false,
+  }) async {
+    final generation = _api.tokenGeneration;
     _LoadedDocument? loaded;
     final titles = <String, String?>{};
+    final offline = source is GitHubWorkspaceFs && source.offline;
     if (!record.isFolder) {
       loaded = await _load(source, record.name);
       titles[record.name] = extractFirstH1(loaded.text);
@@ -189,9 +469,15 @@ class ReaderController extends ChangeNotifier {
     final matches = <String>[];
     for (final path in paths) {
       if (path.split('/').any(skipSegment)) continue;
+      if (source is GitHubWorkspaceFs) {
+        titles[path] = null;
+        if (continueLink == null || p.posix.basename(path) != relPath) continue;
+      }
       final String text;
       try {
-        text = await _readText(source, path);
+        text = await _readText(source, path, cachedOnly: offline);
+      } on GitHubRequestCancelled {
+        rethrow;
       } catch (_) {
         titles[path] = null;
         unreadable.add(path);
@@ -204,7 +490,7 @@ class ReaderController extends ChangeNotifier {
         matches.add(path);
       }
     }
-    final nodes = record.isFolder
+    var nodes = record.isFolder
         ? DocumentTreeBuilder().build(titles)
         : [
             DocumentNode(
@@ -213,10 +499,15 @@ class ReaderController extends ChangeNotifier {
             ),
           ];
     if (nodes.isEmpty) {
+      if (source is GitHubWorkspaceFs && (refreshing || source.truncated)) {
+        throw GitHubPathNotFound(truncated: source.truncated);
+      }
       status(
         '「${record.name}」中没有 Markdown 文档',
-        label: '换个文件夹',
-        action: () => pick(WorkspaceKind.folder),
+        label: source is GitHubWorkspaceFs ? null : '换个文件夹',
+        action: source is GitHubWorkspaceFs
+            ? null
+            : () => pick(WorkspaceKind.folder),
       );
       return;
     }
@@ -238,10 +529,14 @@ class ReaderController extends ChangeNotifier {
       }
       final path = direct ?? matches.single;
       loaded = await _load(source, path);
-      continuation = await LinkResolver(source.exists)
-          .resolve(path, continueLink);
+      continuation = await _links(source).resolve(path, continueLink);
+    } else if (preferredPath != null &&
+        isSource &&
+        await source.exists(preferredPath)) {
+      loaded = await _load(source, preferredPath);
     } else if (loaded == null) {
       final last =
+          preferredPath ??
           recent
               .where((w) => w.location == record.location)
               .firstOrNull
@@ -254,14 +549,23 @@ class ReaderController extends ChangeNotifier {
       for (final path in candidates) {
         if (unreadable.contains(path)) continue;
         try {
-          loaded = await _load(source, path);
+          loaded = await _load(source, path, cachedOnly: offline);
           break;
+        } on GitHubRequestCancelled {
+          rethrow;
+        } on GitHubNetworkError {
+          if (!offline) rethrow;
+        } on GitHubException {
+          rethrow;
         } catch (_) {
+          if (source is GitHubWorkspaceFs && !offline) rethrow;
           // A document may have disappeared since the title scan.
           continue;
         }
       }
       if (loaded == null) {
+        if (offline) throw const GitHubNetworkError();
+        if (source is GitHubWorkspaceFs) throw const FormatException();
         status(
           '「${record.name}」中没有可读取的 Markdown 文档，请检查权限和 UTF-8 编码。',
           label: '换个文件夹',
@@ -270,19 +574,43 @@ class ReaderController extends ChangeNotifier {
         return;
       }
     }
+    if (source is GitHubWorkspaceFs && record.isFolder) {
+      await _scanGitHubTitles(source, titles, loaded);
+      nodes = DocumentTreeBuilder().build(titles);
+    }
     final path = loaded.path;
     await capture();
     if (_disposed) return;
+    if (source is GitHubWorkspaceFs && generation != _api.tokenGeneration) {
+      throw const GitHubRequestCancelled();
+    }
     final previous = fs;
     final state = continueLink == null
         ? store.readingState(record.location, path)
         : history.current?.state;
     workspace = record;
     fs = source;
+    if (source is GitHubWorkspaceFs) {
+      // Media and branch requests can outlive navigation. During navigation
+      // the warning is shown after the task's own completion status.
+      source.onAnonymousFallback = () {
+        if (!busy && identical(fs, source) && _pendingOpen == null) {
+          _promptForToken(_expiredToken);
+        }
+      };
+    }
     tree = nodes;
     _titles = titles;
-    query = '';
-    history.reset(HistoryEntry(path, state: state));
+    if (!refreshing) query = '';
+    if (!refreshing || relPath != path) {
+      history.reset(
+        HistoryEntry(
+          path,
+          state: state,
+          isSource: isSource && preferredPath == path,
+        ),
+      );
+    }
     _display(loaded);
     if (!identical(previous, source)) await previous?.close();
     if (continuation != null) {
@@ -300,21 +628,32 @@ class ReaderController extends ChangeNotifier {
     history.clear();
     workspace = null;
     fs = null;
-    content = '';
+    content = title = activeHeading = '';
+    headings = const [];
     tree = const [];
     _titles = {};
     revision++;
   }
 
-  Future<String> _readText(WorkspaceFs source, String path) async {
-    final text = await source.readTextFile(path);
+  Future<String> _readText(
+    WorkspaceFs source,
+    String path, {
+    bool cachedOnly = false,
+  }) async {
+    final text = cachedOnly && source is GitHubWorkspaceFs
+        ? await source.readTextFile(path, cachedOnly: true)
+        : await source.readTextFile(path);
     if (text.contains('\x00')) throw const FormatException('非文本文件');
     return text;
   }
 
-  Future<_LoadedDocument> _load(WorkspaceFs source, String path) async {
+  Future<_LoadedDocument> _load(
+    WorkspaceFs source,
+    String path, {
+    bool cachedOnly = false,
+  }) async {
     final modified = await source.getLastModified(path);
-    final text = await _readText(source, path);
+    final text = await _readText(source, path, cachedOnly: cachedOnly);
     return (path: path, text: text, modified: modified);
   }
 
@@ -373,14 +712,20 @@ class ReaderController extends ChangeNotifier {
     bool source = false,
     String? anchor,
   }) async {
+    final current = fs;
     final _LoadedDocument loaded;
     try {
       loaded = await _load(fs!, path);
+    } on GitHubRequestCancelled {
+      rethrow;
+    } on GitHubException {
+      rethrow;
     } catch (_) {
       status('无法读取「$path」，请检查文件权限和 UTF-8 编码。');
       return;
     }
     await capture();
+    if (current != fs) return;
     final saved = store.readingState(workspace!.location, path);
     history.push(HistoryEntry(path, isSource: source, state: saved));
     _display(loaded, anchor: anchor);
@@ -389,6 +734,7 @@ class ReaderController extends ChangeNotifier {
   Future<void> back() => _move(false);
   Future<void> forward() => _move(true);
   Future<void> _move(bool forward) => _navigate(() async {
+    final current = fs;
     while (true) {
       final visit = forward ? history.next : history.previous;
       if (visit == null) {
@@ -398,6 +744,8 @@ class ReaderController extends ChangeNotifier {
       final _LoadedDocument loaded;
       try {
         loaded = await _load(fs!, visit.relPath);
+      } on GitHubRequestCancelled {
+        rethrow;
       } catch (_) {
         if (!isSource) rethrow;
         history.discardAdjacent(forward: forward);
@@ -405,6 +753,7 @@ class ReaderController extends ChangeNotifier {
         continue;
       }
       await capture();
+      if (current != fs) return;
       forward ? history.forward() : history.back();
       _display(loaded);
       return;
@@ -426,14 +775,19 @@ class ReaderController extends ChangeNotifier {
     barHidden = false;
   });
 
+  LinkResolver _links(WorkspaceFs source) => LinkResolver(
+    source.exists,
+    kind: source.record.kind,
+    notFoundMessage: source is GitHubWorkspaceFs
+        ? _missingGitHubPath(source.truncated)
+        : null,
+  );
+
   Future<void> openLink(String href) async {
     if (atHome || busy) return;
     final before = revision;
     try {
-      final target = await LinkResolver(
-        fs!.exists,
-        kind: workspace!.kind,
-      ).resolve(relPath, href);
+      final target = await _links(fs!).resolve(relPath, href);
       if (revision != before) return;
       if (target.kind == LinkKind.anchor) {
         await jump(target.anchor!);
@@ -487,15 +841,21 @@ class ReaderController extends ChangeNotifier {
           (modified == _modified && modified != 0)) {
         return;
       }
-      final loaded = await _load(source, path);
+      final text = await _readText(
+        source,
+        path,
+        cachedOnly: source is GitHubWorkspaceFs,
+      );
       if (before != revision || busy) return;
-      _modified = loaded.modified;
-      if (loaded.text == content) return;
+      _modified = modified;
+      if (text == content) return;
       await capture();
       if (before != revision || busy) return;
-      _display(loaded);
+      _display((path: path, text: text, modified: modified));
       status('文件已更新，已刷新正文');
     } catch (_) {
+      // A missing or evicted GitHub blob can only be fetched on explicit refresh.
+      if (source is GitHubWorkspaceFs) return;
       if (before == revision) {
         status(
           '文件已移动或授权已失效，仍显示上次读取的内容。',
@@ -599,6 +959,8 @@ class ReaderController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     unawaited(fs?.close());
+    _api.close();
+    tokenRequest.dispose();
     scrollProgress.dispose();
     _timer?.cancel();
     super.dispose();

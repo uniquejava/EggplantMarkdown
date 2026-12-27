@@ -7,6 +7,9 @@ environment:
   sdk: ^3.13.4
 
 dependencies:
+  crypto: ^3.0.8
+  flutter_secure_storage: ^11.2.0
+  http: ^1.7.0
   shadcn_ui: 0.57.4
   path: ^1.9.1
   flutter:
