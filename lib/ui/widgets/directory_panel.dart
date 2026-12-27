@@ -205,36 +205,46 @@ class _DirectoryPanelState extends State<DirectoryPanel> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-            child: Stack(
-              alignment: Alignment.centerRight,
-              children: [
-                ShadInput(
-                  controller: _input,
-                  placeholder: const Text(
-                    '筛选章节或文档…',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: context.touch ? 48 : 34),
+              child: Stack(
+                alignment: Alignment.centerRight,
+                children: [
+                  ShadInput(
+                    controller: _input,
+                    placeholder: const Text(
+                      '筛选章节或文档…',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    padding: EdgeInsets.fromLTRB(
+                      10,
+                      context.touch ? 15 : 7,
+                      reader.query.isEmpty
+                          ? 10
+                          : context.touch
+                          ? 48
+                          : 32,
+                      context.touch ? 15 : 7,
+                    ),
+                    onChanged: reader.filter,
+                    leading: Icon(
+                      LucideIcons.search,
+                      size: 14,
+                      color: c.textMuted,
+                    ),
                   ),
-                  padding: EdgeInsets.fromLTRB(
-                    10,
-                    context.touch ? 13 : 7,
-                    reader.query.isEmpty
-                        ? 10
-                        : context.touch
-                        ? 48
-                        : 32,
-                    context.touch ? 13 : 7,
-                  ),
-                  onChanged: reader.filter,
-                  leading: Icon(
-                    LucideIcons.search,
-                    size: 14,
-                    color: c.textMuted,
-                  ),
-                ),
-                if (reader.query.isNotEmpty)
-                  ReaderButton(LucideIcons.x, '清除筛选', _clear),
-              ],
+                  if (reader.query.isNotEmpty)
+                    Positioned(
+                      right: 0,
+                      top: 0,
+                      bottom: 0,
+                      child: Center(
+                        child: ReaderButton(LucideIcons.x, '清除筛选', _clear),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
           Expanded(

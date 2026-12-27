@@ -35,7 +35,7 @@ class FindBar extends StatelessWidget {
                 onChanged: controller.search,
                 padding: EdgeInsets.symmetric(
                   horizontal: 10,
-                  vertical: context.touch ? 13 : 7,
+                  vertical: context.touch ? 15 : 7,
                 ),
                 placeholder: const Text(
                   '在本文中查找',

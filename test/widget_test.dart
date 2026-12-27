@@ -13,6 +13,7 @@ import 'package:eggplant_markdown/ui/widgets/source_viewer_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'workspace_fixture.dart';
@@ -98,8 +99,15 @@ void main() {
           await tester.pumpAndSettle();
         }
         expect(find.byType(DirectoryPanel), findsOneWidget);
+        final filterFinder = find.descendant(
+          of: find.byType(DirectoryPanel),
+          matching: find.byType(ShadInput),
+        );
+        final beforeRect = tester.getRect(filterFinder);
+        if (phone) expect(beforeRect.height, greaterThanOrEqualTo(48));
         await tester.enterText(find.byType(EditableText).first, 'nothing here');
         await tester.pumpAndSettle();
+        expect(tester.getRect(filterFinder), beforeRect);
         expect(find.text('没有匹配的文档'), findsOneWidget);
         await tester.tap(button('清除筛选'));
         await tester.pumpAndSettle();
