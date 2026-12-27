@@ -1,0 +1,299 @@
+/*
+ * VS Code 1.151.1 Markdown preview · Dark Purple - Webstorm
+ * Apply .markdown-preview to <body> or a container around rendered Markdown.
+ * Adapted from Microsoft VS Code markdown.css and webview defaults (MIT).
+ * The syntax palette follows highlight.js vs2015 by Nicolas LLOBERA.
+ * License notices are included below.
+ */
+.markdown-preview {
+  --md-background: #1d1d26;
+  --md-foreground: #d4d4d4;
+  --md-link: #3794ff;
+  --md-font: -apple-system, BlinkMacSystemFont, "Segoe WPC", "Segoe UI", system-ui, Ubuntu, "Droid Sans", sans-serif;
+  --md-mono: "Maple Mono NF", "JetBrains Mono", Menlo, Consolas, monospace;
+  --md-size: 14px;
+  --md-line-height: 1.6;
+  /* VS Code applies 26px to both html and body. */
+  --md-gutter: 52px;
+
+  box-sizing: border-box;
+  margin: 0;
+  padding: 1em var(--md-gutter) 0;
+  background: var(--md-background);
+  color: var(--md-foreground);
+  color-scheme: dark;
+  font: 400 var(--md-size)/var(--md-line-height) var(--md-font);
+  overflow-wrap: break-word;
+  scrollbar-color: #79797966 var(--md-background);
+  display: flow-root;
+  min-width: 0;
+}
+body.markdown-preview { min-height: 100vh; }
+.markdown-preview :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 600;
+  margin: 24px 0 16px;
+  line-height: 1.25;
+}
+.markdown-preview h1 { font-size: 2em; margin-top: 0; }
+.markdown-preview h2 { font-size: 1.5em; }
+.markdown-preview h3 { font-size: 1.25em; }
+.markdown-preview h4 { font-size: 1em; }
+.markdown-preview h5 { font-size: .875em; }
+.markdown-preview h6 { font-size: .85em; }
+.markdown-preview :is(h1, h2) {
+  padding-bottom: .3em;
+  border-bottom: 1px solid rgb(255 255 255 / 18%);
+}
+.markdown-preview p { margin: 0 0 16px; }
+.markdown-preview :is(ul, ol) { margin: 0 0 .7em; padding-inline-start: 40px; }
+.markdown-preview li p { margin-bottom: .7em; }
+.markdown-preview :is(ul, ol) :is(ul, ol):first-child { margin-bottom: 0; }
+.markdown-preview :is(sub, sup) { line-height: 0; }
+.markdown-preview :is(img, video) { max-width: 100%; max-height: 100%; }
+.markdown-preview a { color: var(--md-link); text-decoration: none; }
+.markdown-preview a:hover, .markdown-preview a code { text-decoration: underline; }
+.markdown-preview :focus-visible { outline: 1px solid var(--md-link); outline-offset: 1px; }
+.markdown-preview hr {
+  border: 0;
+  height: 1px;
+  border-bottom: 1px solid rgb(255 255 255 / 18%);
+}
+.markdown-preview blockquote {
+  margin: 0;
+  padding: 0 16px 0 10px;
+  background: #222;
+  border-left: 5px solid #007acc80;
+  border-radius: 2px;
+}
+.markdown-preview table { border-collapse: collapse; margin-bottom: .7em; }
+.markdown-preview th { text-align: left; border-bottom: 1px solid rgb(255 255 255 / 69%); }
+.markdown-preview :is(td, th) { padding: 5px 10px; }
+.markdown-preview tbody > tr + tr > td { border-top: 1px solid rgb(255 255 255 / 18%); }
+.markdown-preview table.frontmatter { margin-bottom: 16px; }
+.markdown-preview table.frontmatter :is(td, th) {
+  padding: 6px 13px;
+  border: 1px solid rgb(127 127 127 / 35%);
+}
+.markdown-preview table.frontmatter th { font-weight: 600; white-space: nowrap; }
+.markdown-preview table.frontmatter td > ul { margin: 0; padding-left: 1.2em; }
+.markdown-preview kbd {
+  background: rgb(128 128 128 / 17%);
+  color: #ccc;
+  border: 1px solid rgb(51 51 51 / 60%);
+  border-bottom-color: rgb(68 68 68 / 60%);
+  border-radius: 3px;
+  box-shadow: inset 0 -1px rgb(0 0 0 / 36%);
+  vertical-align: middle;
+  padding: 1px 3px;
+}
+.markdown-preview code {
+  font-family: var(--md-mono);
+  font-size: 1em;
+  line-height: 1.357em;
+  color: #d7ba7d;
+  background: #ffffff1a;
+  padding: 1px 3px;
+  border-radius: 4px;
+}
+.markdown-preview pre {
+  position: relative;
+  margin: 0 0 1em;
+  background: #0a0a0a66;
+  padding: 16px;
+  border-radius: 3px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.markdown-preview pre code {
+  display: inline-block;
+  color: var(--md-foreground);
+  tab-size: 4;
+  background: none;
+  padding: 0;
+}
+.markdown-preview .code-block-copy-button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid rgb(127 127 127 / 35%);
+  border-radius: 4px;
+  background-color: #0a0a0a66;
+  color: var(--md-foreground);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity .15s;
+}
+.markdown-preview pre:hover .code-block-copy-button,
+.markdown-preview .code-block-copy-button:focus-visible { opacity: 1; }
+.markdown-preview .code-block-copy-button:hover { background-color: #5a5d5e50; }
+.markdown-preview .code-block-copy-button.copied { color: #73c991; }
+
+/* On phones, keep the reading area usable and scroll wide tables locally. */
+@media (max-width: 600px) {
+  .markdown-preview { --md-gutter: 16px; }
+  .markdown-preview table { display: block; overflow-x: auto; }
+}
+
+/* highlight.js token classes · VS 2015 dark */
+.markdown-preview .hljs-keyword,
+.markdown-preview .hljs-literal,
+.markdown-preview .hljs-symbol,
+.markdown-preview .hljs-name {
+  color: #569CD6;
+}
+.markdown-preview .hljs-link {
+  color: #569CD6;
+  text-decoration: underline;
+}
+
+.markdown-preview .hljs-built_in,
+.markdown-preview .hljs-type {
+  color: #4EC9B0;
+}
+
+.markdown-preview .hljs-number,
+.markdown-preview .hljs-class {
+  color: #B8D7A3;
+}
+
+.markdown-preview .hljs-string,
+.markdown-preview .hljs-meta-string {
+  color: #D69D85;
+}
+
+.markdown-preview .hljs-regexp,
+.markdown-preview .hljs-template-tag {
+  color: #9A5334;
+}
+
+.markdown-preview .hljs-subst,
+.markdown-preview .hljs-function,
+.markdown-preview .hljs-title,
+.markdown-preview .hljs-params,
+.markdown-preview .hljs-formula {
+  color: #DCDCDC;
+}
+
+.markdown-preview .hljs-comment,
+.markdown-preview .hljs-quote {
+  color: #57A64A;
+  font-style: italic;
+}
+
+.markdown-preview .hljs-doctag {
+  color: #608B4E;
+}
+
+.markdown-preview .hljs-meta,
+.markdown-preview .hljs-meta-keyword,
+.markdown-preview .hljs-tag {
+  color: #9B9B9B;
+}
+
+.markdown-preview .hljs-variable,
+.markdown-preview .hljs-template-variable {
+  color: #BD63C5;
+}
+
+.markdown-preview .hljs-attr,
+.markdown-preview .hljs-attribute,
+.markdown-preview .hljs-builtin-name {
+  color: #9CDCFE;
+}
+
+.markdown-preview .hljs-section {
+  color: gold;
+}
+
+.markdown-preview .hljs-emphasis {
+  font-style: italic;
+}
+
+.markdown-preview .hljs-strong {
+  font-weight: bold;
+}
+
+.markdown-preview .hljs-bullet,
+.markdown-preview .hljs-selector-tag,
+.markdown-preview .hljs-selector-id,
+.markdown-preview .hljs-selector-class,
+.markdown-preview .hljs-selector-attr,
+.markdown-preview .hljs-selector-pseudo {
+  color: #D7BA7D;
+}
+
+.markdown-preview .hljs-addition {
+  background-color: #9ccc2c33;
+  color: rgb(155, 185, 85);
+  display: inline-block;
+  width: 100%;
+}
+
+.markdown-preview .hljs-deletion {
+  background: #ff000033;
+  color: rgb(255, 0, 0);
+  display: inline-block;
+  width: 100%;
+}
+
+/*
+Copyright (c) Microsoft Corporation. All rights reserved.
+MIT License
+
+Permission is hereby granted, free of charge, to any person
+obtaining a copy of this software and associated documentation
+files (the "Software"), to deal in the Software without
+restriction, including without limitation the rights to use,
+copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice shall be
+included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+OTHER DEALINGS IN THE SOFTWARE.
+
+BSD 3-Clause License
+
+Copyright (c) 2006, Ivan Sagalaev.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of the copyright holder nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+*/

@@ -1,0 +1,1960 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EggplantMarkdown · UI 设计交互原型</title>
+  <style>
+    /* ================================
+       Prototype Stage Chrome (Outside App)
+       ================================ */
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: #0d0d12;
+      color: #e4e4ec;
+      font-family: "PingFang SC", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Noto Sans CJK SC", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .stage {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+    .stage-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 18px;
+      background: #13131b;
+      border-bottom: 1px solid #242432;
+      flex-shrink: 0;
+      flex-wrap: wrap;
+    }
+    .stage-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #e4e4ec;
+    }
+    .stage-badge {
+      font-size: 11px;
+      font-weight: 500;
+      color: #b79ff8;
+      background: #2b2542;
+      border: 1px solid #4d3e7a;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .stage-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .seg {
+      display: inline-flex;
+      background: #1c1c27;
+      border: 1px solid #2a2a3a;
+      border-radius: 8px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .seg button {
+      border: 0;
+      background: transparent;
+      color: #9d9db0;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: background 120ms, color 120ms;
+      font-family: inherit;
+    }
+    .seg button:hover { color: #e4e4ec; background: #262635; }
+    .seg button.active {
+      background: #2e2847;
+      color: #f3effe;
+      box-shadow: inset 0 0 0 1px #4f4080;
+    }
+    .stage-canvas {
+      flex: 1;
+      overflow: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background:
+        radial-gradient(circle at 20% 0%, rgba(110, 80, 201, 0.12), transparent 45%),
+        radial-gradient(circle at 80% 100%, rgba(55, 148, 255, 0.08), transparent 45%),
+        #0d0d12;
+    }
+
+    /* Device Frame */
+    .device-shell {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: var(--app-reader-bg);
+      color: var(--app-text-primary);
+      border: 1px solid #303044;
+      box-shadow: 0 24px 70px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.04);
+      transition: width 220ms cubic-bezier(.2,.8,.2,1), height 220ms cubic-bezier(.2,.8,.2,1), border-radius 220ms;
+    }
+    .device-shell[data-device="phone"] {
+      width: 390px;
+      height: min(812px, calc(100vh - 92px));
+      border-radius: 36px;
+      border: 6px solid #242432;
+    }
+    .device-shell[data-device="tablet"] {
+      width: min(820px, calc(100vw - 40px));
+      height: min(880px, calc(100vh - 92px));
+      border-radius: 22px;
+      border: 4px solid #242432;
+    }
+    .device-shell[data-device="desktop"] {
+      width: min(1240px, calc(100vw - 40px));
+      height: min(820px, calc(100vh - 92px));
+      border-radius: 14px;
+      border: 1px solid #353548;
+    }
+
+    /* ================================
+       App Semantic Theme Tokens
+       ================================ */
+    .device-shell[data-theme="dark"] {
+      --app-reader-bg: #1D1D26;
+      --app-canvas-bg: #16161E;
+      --app-sidebar-bg: #181822;
+      --app-toolbar-bg: rgba(26, 26, 36, 0.94);
+      --app-elevated: #22222E;
+      --app-subtle: #262634;
+      --app-hover: #2A2A39;
+      --app-selected: #2B2542;
+      --app-border: #2E2E3E;
+      --app-border-soft: #252533;
+      --app-text-primary: #E4E4EC;
+      --app-text-secondary: #9D9DB0;
+      --app-text-muted: #6E6E82;
+      --app-accent: #A58BF5;
+      --app-accent-bg: #6E50C9;
+      --app-accent-soft: #2B2542;
+      --app-accent-border: #4D3E7A;
+      --app-link: #4CA3FF;
+      --app-success: #73C991;
+      --app-find: #5C4D22;
+      --app-find-active: #9A6B1E;
+      --app-backdrop: rgba(8, 8, 14, 0.56);
+    }
+    .device-shell[data-theme="light"] {
+      --app-reader-bg: #FFFFFF;
+      --app-canvas-bg: #F6F6F8;
+      --app-sidebar-bg: #F2F2F5;
+      --app-toolbar-bg: rgba(250, 250, 252, 0.95);
+      --app-elevated: #FFFFFF;
+      --app-subtle: #EFEFF4;
+      --app-hover: #EAEAEF;
+      --app-selected: #F2EEFA;
+      --app-border: #E4E4EA;
+      --app-border-soft: #EFEFF3;
+      --app-text-primary: #1C1C1E;
+      --app-text-secondary: #66666E;
+      --app-text-muted: #94949E;
+      --app-accent: #5E43A8;
+      --app-accent-bg: #5E43A8;
+      --app-accent-soft: #F2EEFA;
+      --app-accent-border: #D8CCF4;
+      --app-link: #2F6FED;
+      --app-success: #1F8A4C;
+      --app-find: #FFF0B3;
+      --app-find-active: #FFD166;
+      --app-backdrop: rgba(20, 20, 28, 0.34);
+    }
+
+    /* Status bar (phone only) */
+    .phone-status {
+      display: none;
+      height: 30px;
+      padding: 0 22px;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      background: var(--app-toolbar-bg);
+      color: var(--app-text-primary);
+      flex-shrink: 0;
+    }
+    .device-shell[data-device="phone"] .phone-status { display: flex; }
+
+    /* Top App Bar */
+    .topbar {
+      position: relative;
+      height: 46px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 0 10px;
+      background: var(--app-toolbar-bg);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--app-border);
+      flex-shrink: 0;
+      z-index: 20;
+    }
+    .device-shell[data-device="phone"] .topbar { height: 48px; padding: 0 6px; }
+    .device-shell[data-device="desktop"] .topbar { height: 44px; padding: 0 12px; }
+
+    .traffic-lights {
+      display: none;
+      align-items: center;
+      gap: 7px;
+      margin-right: 12px;
+      padding-left: 4px;
+    }
+    .device-shell[data-device="desktop"] .traffic-lights { display: flex; }
+    .tl { width: 11px; height: 11px; border-radius: 50%; }
+    .tl.r { background: #ff5f57; }
+    .tl.y { background: #febc2e; }
+    .tl.g { background: #28c840; }
+
+    .tb-group {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
+    }
+    .tb-title {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      cursor: pointer;
+    }
+    .tb-title-text {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--app-text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tb-ws-pill {
+      font-size: 11px;
+      color: var(--app-text-muted);
+      background: var(--app-subtle);
+      border: 1px solid var(--app-border-soft);
+      padding: 1px 7px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .device-shell[data-device="phone"] .tb-ws-pill { display: none; }
+    .device-shell[data-device="phone"] .desktop-only { display: none; }
+
+    .icon-btn {
+      width: 34px;
+      height: 34px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--app-text-secondary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 110ms, color 110ms;
+      padding: 0;
+      flex-shrink: 0;
+    }
+    .device-shell[data-device="phone"] .icon-btn {
+      width: 40px;
+      height: 40px;
+    }
+    .icon-btn:hover { background: var(--app-hover); color: var(--app-text-primary); }
+    .icon-btn.active { background: var(--app-selected); color: var(--app-accent); }
+    .icon-btn:disabled { opacity: 0.32; pointer-events: none; }
+    .icon-btn svg { width: 17px; height: 17px; stroke-width: 1.85; }
+
+    /* Progress hairline */
+    .progress-bar {
+      position: absolute;
+      left: 0;
+      bottom: -1px;
+      height: 2px;
+      width: 18%;
+      background: var(--app-accent);
+      opacity: 0.78;
+      transition: width 100ms linear;
+      pointer-events: none;
+    }
+
+    /* Find Bar */
+    .find-bar {
+      display: none;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      background: var(--app-elevated);
+      border-bottom: 1px solid var(--app-border);
+      flex-shrink: 0;
+      z-index: 19;
+    }
+    .find-bar.open { display: flex; }
+    .find-input-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--app-subtle);
+      border: 1px solid var(--app-border);
+      border-radius: 8px;
+      padding: 0 10px;
+      height: 34px;
+    }
+    .find-input-wrap:focus-within { border-color: var(--app-accent); }
+    .find-input-wrap input {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      color: var(--app-text-primary);
+      font-size: 13px;
+      font-family: inherit;
+    }
+    .find-count {
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      color: var(--app-text-muted);
+      white-space: nowrap;
+    }
+
+    /* Main Workspace Grid */
+    .workspace {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      overflow: hidden;
+    }
+
+    /* Left Directory Sidebar */
+    .sidebar {
+      width: 260px;
+      background: var(--app-sidebar-bg);
+      border-right: 1px solid var(--app-border);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      z-index: 25;
+    }
+    .sidebar.collapsed { display: none; }
+    .device-shell[data-device="phone"] .sidebar,
+    .device-shell[data-device="tablet"] .sidebar {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: min(82%, 300px);
+      box-shadow: 12px 0 36px rgba(0,0,0,.38);
+      transform: translateX(-104%);
+      transition: transform 200ms cubic-bezier(.2,.8,.2,1);
+      display: flex;
+    }
+    .device-shell[data-device="phone"] .sidebar.drawer-open,
+    .device-shell[data-device="tablet"] .sidebar.drawer-open {
+      transform: translateX(0);
+    }
+
+    .panel-head {
+      padding: 12px 12px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .panel-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--app-text-primary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .panel-title span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .filter-box {
+      margin: 0 10px 8px;
+      height: 34px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 9px;
+      background: var(--app-subtle);
+      border: 1px solid var(--app-border-soft);
+      border-radius: 8px;
+    }
+    .filter-box:focus-within { border-color: var(--app-accent); }
+    .filter-box input {
+      flex: 1;
+      min-width: 0;
+      border: 0;
+      outline: 0;
+      background: transparent;
+      color: var(--app-text-primary);
+      font-size: 12.5px;
+      font-family: inherit;
+    }
+    .dir-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 2px 8px 16px;
+    }
+    .dir-item {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 10px;
+      border-radius: 8px;
+      font-size: 13px;
+      color: var(--app-text-secondary);
+      cursor: pointer;
+      user-select: none;
+      transition: background 100ms, color 100ms;
+      margin-bottom: 1px;
+    }
+    .device-shell[data-device="phone"] .dir-item { padding: 11px 10px; font-size: 13.5px; }
+    .dir-item:hover { background: var(--app-hover); color: var(--app-text-primary); }
+    .dir-item.active {
+      background: var(--app-selected);
+      color: var(--app-text-primary);
+      font-weight: 600;
+    }
+    .dir-item.active::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 7px;
+      bottom: 7px;
+      width: 2.5px;
+      border-radius: 2px;
+      background: var(--app-accent);
+    }
+    .dir-num {
+      font-family: "Maple Mono NF", "SF Mono", Menlo, monospace;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      color: var(--app-text-muted);
+      width: 20px;
+      flex-shrink: 0;
+    }
+    .dir-item.active .dir-num { color: var(--app-accent); }
+    .dir-label {
+      flex: 1;
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .dir-divider {
+      height: 1px;
+      background: var(--app-border-soft);
+      margin: 6px 8px;
+    }
+
+    /* Right Outline Sidebar / Bottom Sheet */
+    .outline {
+      width: 228px;
+      background: var(--app-sidebar-bg);
+      border-left: 1px solid var(--app-border);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      z-index: 25;
+    }
+    .outline.collapsed { display: none; }
+    .device-shell[data-device="phone"] .outline,
+    .device-shell[data-device="tablet"] .outline {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      width: 100%;
+      height: 62%;
+      border-left: 0;
+      border-top: 1px solid var(--app-border);
+      border-radius: 16px 16px 0 0;
+      background: var(--app-elevated);
+      box-shadow: 0 -14px 40px rgba(0,0,0,.42);
+      transform: translateY(104%);
+      transition: transform 210ms cubic-bezier(.2,.8,.2,1);
+      display: flex;
+    }
+    .device-shell[data-device="tablet"] .outline {
+      left: auto;
+      right: 0;
+      top: 0;
+      bottom: 0;
+      width: 280px;
+      height: 100%;
+      border-radius: 0;
+      border-top: 0;
+      border-left: 1px solid var(--app-border);
+      transform: translateX(104%);
+    }
+    .device-shell[data-device="phone"] .outline.drawer-open { transform: translateY(0); }
+    .device-shell[data-device="tablet"] .outline.drawer-open { transform: translateX(0); }
+
+    .sheet-handle {
+      display: none;
+      width: 36px;
+      height: 4px;
+      border-radius: 99px;
+      background: var(--app-border);
+      margin: 8px auto 2px;
+      flex-shrink: 0;
+    }
+    .device-shell[data-device="phone"] .sheet-handle { display: block; }
+
+    .outline-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 4px 10px 18px;
+    }
+    .outline-item {
+      position: relative;
+      display: block;
+      width: 100%;
+      text-align: left;
+      border: 0;
+      background: transparent;
+      color: var(--app-text-secondary);
+      border-radius: 7px;
+      padding: 7px 10px;
+      font-size: 12.5px;
+      line-height: 1.38;
+      cursor: pointer;
+      font-family: inherit;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: background 100ms, color 100ms;
+    }
+    .device-shell[data-device="phone"] .outline-item { padding: 10px 12px; font-size: 13.5px; }
+    .outline-item[data-level="2"] { font-weight: 500; padding-left: 10px; }
+    .outline-item[data-level="3"] { padding-left: 24px; font-size: 12px; color: var(--app-text-muted); }
+    .device-shell[data-device="phone"] .outline-item[data-level="3"] { font-size: 13px; }
+    .outline-item:hover { background: var(--app-hover); color: var(--app-text-primary); }
+    .outline-item.active {
+      background: var(--app-selected);
+      color: var(--app-accent);
+      font-weight: 600;
+    }
+    .outline-item.active::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 6px;
+      bottom: 6px;
+      width: 2px;
+      border-radius: 2px;
+      background: var(--app-accent);
+    }
+
+    /* Backdrop for mobile/tablet drawers & sheets */
+    .backdrop {
+      position: absolute;
+      inset: 0;
+      background: var(--app-backdrop);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms;
+      z-index: 22;
+    }
+    .backdrop.show { opacity: 1; pointer-events: auto; }
+
+    /* Center Reading Canvas */
+    .reader-scroll {
+      flex: 1;
+      min-width: 0;
+      overflow-y: auto;
+      background: var(--app-reader-bg);
+      scroll-behavior: smooth;
+    }
+    .reader-measure {
+      margin: 0 auto;
+      max-width: 840px;
+      transition: max-width 180ms;
+    }
+    .reader-measure.full-width { max-width: none; }
+
+    /* ================================
+       Enhanced Markdown Preview CSS (Dark & Light)
+       ================================ */
+    .device-shell[data-theme="dark"] .markdown-preview {
+      --md-background: #1d1d26;
+      --md-foreground: #d4d4d4;
+      --md-link: #3794ff;
+      --md-border: rgb(255 255 255 / 16%);
+      --md-border-strong: rgb(255 255 255 / 45%);
+      --md-surface-subtle: #23232f;
+      --md-code-inline-fg: #d7ba7d;
+      --md-code-inline-bg: #ffffff1a;
+      --md-pre-bg: #0a0a0a66;
+      --md-quote-bg: #22222c;
+      --md-quote-border: #6e50c9;
+      color-scheme: dark;
+    }
+    .device-shell[data-theme="light"] .markdown-preview {
+      --md-background: #ffffff;
+      --md-foreground: #1c1c1e;
+      --md-link: #2f6fed;
+      --md-border: #e4e4ea;
+      --md-border-strong: #c8c8d4;
+      --md-surface-subtle: #f6f6f9;
+      --md-code-inline-fg: #5e43a8;
+      --md-code-inline-bg: #f2eefa;
+      --md-pre-bg: #f6f6f9;
+      --md-quote-bg: #f6f6f9;
+      --md-quote-border: #5e43a8;
+      color-scheme: light;
+    }
+
+    .markdown-preview {
+      --md-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe WPC", "Segoe UI", system-ui, sans-serif;
+      --md-mono: "Maple Mono NF", "JetBrains Mono", Menlo, Consolas, monospace;
+      --md-size: 14px;
+      --md-line-height: 1.62;
+      --md-gutter: 44px;
+
+      box-sizing: border-box;
+      margin: 0;
+      padding: 24px var(--md-gutter) 84px;
+      background: var(--md-background);
+      color: var(--md-foreground);
+      font: 400 var(--md-size)/var(--md-line-height) var(--md-font);
+      overflow-wrap: break-word;
+      min-width: 0;
+    }
+    .device-shell[data-device="phone"] .markdown-preview {
+      --md-gutter: 18px;
+      padding-top: 18px;
+    }
+    .device-shell[data-device="tablet"] .markdown-preview {
+      --md-gutter: 32px;
+    }
+
+    .markdown-preview :is(h1, h2, h3, h4, h5, h6) {
+      font-weight: 600;
+      margin: 24px 0 14px;
+      line-height: 1.28;
+      scroll-margin-top: 16px;
+    }
+    .markdown-preview h1 { font-size: 1.9em; margin-top: 0; }
+    .markdown-preview h2 { font-size: 1.45em; }
+    .markdown-preview h3 { font-size: 1.2em; }
+    .markdown-preview :is(h1, h2) {
+      padding-bottom: .3em;
+      border-bottom: 1px solid var(--md-border);
+    }
+    .markdown-preview p { margin: 0 0 15px; }
+    .markdown-preview :is(ul, ol) { margin: 0 0 .85em; padding-inline-start: 28px; }
+    .markdown-preview li { margin-bottom: 4px; }
+    .markdown-preview a { color: var(--md-link); text-decoration: none; }
+    .markdown-preview a:hover { text-decoration: underline; }
+    .markdown-preview hr { border: 0; height: 1px; border-bottom: 1px solid var(--md-border); margin: 20px 0; }
+    .markdown-preview blockquote {
+      margin: 0 0 16px;
+      padding: 8px 16px 8px 12px;
+      background: var(--md-quote-bg);
+      border-left: 4px solid var(--md-quote-border);
+      border-radius: 3px;
+    }
+    .markdown-preview .table-wrap {
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      margin: 0 0 16px;
+    }
+    .markdown-preview table { border-collapse: collapse; width: max-content; min-width: 100%; }
+    .markdown-preview th { text-align: left; border-bottom: 1px solid var(--md-border-strong); font-weight: 600; }
+    .markdown-preview :is(td, th) { padding: 7px 11px; white-space: nowrap; }
+    .markdown-preview tbody > tr + tr > td { border-top: 1px solid var(--md-border); }
+
+    .markdown-preview code {
+      font-family: var(--md-mono);
+      font-size: .92em;
+      line-height: 1.4;
+      color: var(--md-code-inline-fg);
+      background: var(--md-code-inline-bg);
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+    .markdown-preview pre {
+      position: relative;
+      margin: 0 0 16px;
+      background: var(--md-pre-bg);
+      border: 1px solid var(--md-border);
+      padding: 14px 16px;
+      border-radius: 8px;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      white-space: pre;
+    }
+    .markdown-preview pre code {
+      display: inline-block;
+      color: var(--md-foreground);
+      tab-size: 4;
+      background: none;
+      padding: 0;
+      font-size: .91em;
+    }
+    /* Touch-friendly always-subtle copy button */
+    .markdown-preview .code-block-copy-button {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      border: 1px solid var(--md-border);
+      border-radius: 6px;
+      background-color: var(--app-elevated);
+      color: var(--app-text-secondary);
+      cursor: pointer;
+      opacity: 0.72;
+      transition: opacity .15s, background .15s, color .15s;
+    }
+    .markdown-preview pre:hover .code-block-copy-button,
+    .markdown-preview .code-block-copy-button:hover,
+    .markdown-preview .code-block-copy-button:focus-visible {
+      opacity: 1;
+      color: var(--app-text-primary);
+    }
+    .markdown-preview .code-block-copy-button.copied {
+      opacity: 1;
+      color: var(--app-success);
+      border-color: var(--app-success);
+    }
+
+    /* Styled details / summary */
+    .markdown-preview details {
+      margin: 0 0 16px;
+      border: 1px solid var(--md-border);
+      border-radius: 10px;
+      background: var(--md-surface-subtle);
+      overflow: hidden;
+    }
+    .markdown-preview details > summary {
+      padding: 11px 14px;
+      font-weight: 500;
+      cursor: pointer;
+      user-select: none;
+      color: var(--app-text-primary);
+      list-style: none;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .markdown-preview details > summary::before {
+      content: "▸";
+      font-size: 12px;
+      color: var(--app-accent);
+      transition: transform 140ms;
+    }
+    .markdown-preview details[open] > summary::before { transform: rotate(90deg); }
+    .markdown-preview details[open] > summary {
+      border-bottom: 1px solid var(--md-border);
+    }
+    .markdown-preview details > :not(summary) {
+      margin: 12px 14px;
+    }
+
+    /* Find highlights */
+    .markdown-preview mark.em-find {
+      background: var(--app-find);
+      color: inherit;
+      border-radius: 3px;
+      padding: 0 1px;
+    }
+    .markdown-preview mark.em-find-active {
+      background: var(--app-find-active);
+      outline: 1px solid var(--app-accent);
+    }
+
+    /* Dark syntax highlighting (VS 2015 Dark) */
+    .device-shell[data-theme="dark"] .hljs-keyword,
+    .device-shell[data-theme="dark"] .hljs-literal,
+    .device-shell[data-theme="dark"] .hljs-symbol,
+    .device-shell[data-theme="dark"] .hljs-name { color: #569CD6; }
+    .device-shell[data-theme="dark"] .hljs-built_in,
+    .device-shell[data-theme="dark"] .hljs-type { color: #4EC9B0; }
+    .device-shell[data-theme="dark"] .hljs-number,
+    .device-shell[data-theme="dark"] .hljs-class { color: #B8D7A3; }
+    .device-shell[data-theme="dark"] .hljs-string,
+    .device-shell[data-theme="dark"] .hljs-meta-string { color: #D69D85; }
+    .device-shell[data-theme="dark"] .hljs-function,
+    .device-shell[data-theme="dark"] .hljs-title,
+    .device-shell[data-theme="dark"] .hljs-params { color: #DCDCDC; }
+    .device-shell[data-theme="dark"] .hljs-comment { color: #57A64A; font-style: italic; }
+    .device-shell[data-theme="dark"] .hljs-variable { color: #BD63C5; }
+    .device-shell[data-theme="dark"] .hljs-attr,
+    .device-shell[data-theme="dark"] .hljs-attribute { color: #9CDCFE; }
+
+    /* Light syntax highlighting (Paper Ink Light) */
+    .device-shell[data-theme="light"] .hljs-keyword,
+    .device-shell[data-theme="light"] .hljs-literal,
+    .device-shell[data-theme="light"] .hljs-symbol,
+    .device-shell[data-theme="light"] .hljs-name { color: #5E43A8; }
+    .device-shell[data-theme="light"] .hljs-built_in,
+    .device-shell[data-theme="light"] .hljs-type { color: #0B7285; }
+    .device-shell[data-theme="light"] .hljs-number,
+    .device-shell[data-theme="light"] .hljs-class { color: #098658; }
+    .device-shell[data-theme="light"] .hljs-string,
+    .device-shell[data-theme="light"] .hljs-meta-string { color: #A31515; }
+    .device-shell[data-theme="light"] .hljs-function,
+    .device-shell[data-theme="light"] .hljs-title { color: #2659B3; }
+    .device-shell[data-theme="light"] .hljs-comment { color: #6A737D; font-style: italic; }
+    .device-shell[data-theme="light"] .hljs-variable { color: #9C2B84; }
+
+    /* ================================
+       Home / Recent Screen
+       ================================ */
+    .home-screen {
+      display: none;
+      flex: 1;
+      overflow-y: auto;
+      background: var(--app-canvas-bg);
+      padding: 28px 20px 40px;
+    }
+    .home-screen.active { display: block; }
+    .home-inner {
+      max-width: 560px;
+      margin: 0 auto;
+    }
+    .home-hero {
+      text-align: center;
+      padding: 22px 0 24px;
+    }
+    .home-logo {
+      width: 48px;
+      height: 48px;
+      margin: 0 auto 14px;
+      border-radius: 14px;
+      background: var(--app-accent-soft);
+      border: 1px solid var(--app-accent-border);
+      color: var(--app-accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .home-hero h1 {
+      margin: 0 0 6px;
+      font-size: 21px;
+      font-weight: 600;
+      color: var(--app-text-primary);
+    }
+    .home-hero p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--app-text-secondary);
+    }
+    .home-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 26px;
+    }
+    .btn-primary, .btn-secondary {
+      height: 46px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-family: inherit;
+      transition: opacity 120ms, background 120ms;
+    }
+    .btn-primary {
+      border: 0;
+      background: var(--app-accent-bg);
+      color: #fff;
+    }
+    .btn-primary:hover { opacity: 0.92; }
+    .btn-secondary {
+      border: 1px solid var(--app-border);
+      background: var(--app-elevated);
+      color: var(--app-text-primary);
+    }
+    .btn-secondary:hover { background: var(--app-hover); }
+
+    .section-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--app-text-muted);
+      margin: 0 0 10px 2px;
+      letter-spacing: 0.02em;
+    }
+    .recent-card {
+      background: var(--app-elevated);
+      border: 1px solid var(--app-border);
+      border-radius: 12px;
+      padding: 13px 14px;
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      cursor: pointer;
+      transition: background 110ms, border-color 110ms;
+    }
+    .recent-card:hover {
+      background: var(--app-hover);
+      border-color: var(--app-accent-border);
+    }
+    .recent-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: var(--app-accent-soft);
+      color: var(--app-accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .recent-meta { flex: 1; min-width: 0; }
+    .recent-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--app-text-primary);
+      margin-bottom: 3px;
+    }
+    .recent-sub {
+      font-size: 12px;
+      color: var(--app-text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .recent-path {
+      font-size: 11px;
+      color: var(--app-text-muted);
+      margin-top: 3px;
+      font-family: "Maple Mono NF", Menlo, monospace;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* ================================
+       In-App Source Code Viewer Overlay
+       ================================ */
+    .source-overlay {
+      position: absolute;
+      inset: 0;
+      background: var(--app-reader-bg);
+      z-index: 35;
+      display: none;
+      flex-direction: column;
+    }
+    .source-overlay.open { display: flex; }
+    .source-bar {
+      height: 48px;
+      padding: 0 10px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--app-toolbar-bg);
+      border-bottom: 1px solid var(--app-border);
+      flex-shrink: 0;
+    }
+    .source-path {
+      flex: 1;
+      min-width: 0;
+      font-family: "Maple Mono NF", Menlo, monospace;
+      font-size: 12.5px;
+      color: var(--app-text-primary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .lang-pill {
+      font-size: 11px;
+      font-family: "Maple Mono NF", Menlo, monospace;
+      color: var(--app-accent);
+      background: var(--app-accent-soft);
+      border: 1px solid var(--app-accent-border);
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+    .copy-pill {
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--app-border);
+      background: var(--app-elevated);
+      color: var(--app-text-primary);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: inherit;
+    }
+    .copy-pill:hover { background: var(--app-hover); }
+    .source-body {
+      flex: 1;
+      overflow: auto;
+      padding: 16px 0 40px;
+      font-family: "Maple Mono NF", "JetBrains Mono", Menlo, monospace;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .code-line {
+      display: flex;
+      padding: 0 16px 0 0;
+      white-space: pre;
+    }
+    .code-ln {
+      width: 44px;
+      padding-right: 14px;
+      text-align: right;
+      color: var(--app-text-muted);
+      user-select: none;
+      font-variant-numeric: tabular-nums;
+      flex-shrink: 0;
+    }
+
+    /* ================================
+       Appearance Sheet / Popover
+       ================================ */
+    .appearance-panel {
+      position: absolute;
+      z-index: 32;
+      background: var(--app-elevated);
+      border: 1px solid var(--app-border);
+      box-shadow: 0 16px 46px rgba(0,0,0,.42);
+      display: none;
+      flex-direction: column;
+      gap: 16px;
+      padding: 16px;
+    }
+    .appearance-panel.open { display: flex; }
+    .device-shell[data-device="phone"] .appearance-panel {
+      left: 0;
+      right: 0;
+      bottom: 0;
+      border-radius: 16px 16px 0 0;
+      border-bottom: 0;
+      padding-bottom: 24px;
+    }
+    .device-shell[data-device="tablet"] .appearance-panel,
+    .device-shell[data-device="desktop"] .appearance-panel {
+      top: 52px;
+      right: 14px;
+      width: 300px;
+      border-radius: 12px;
+    }
+    .ap-row-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--app-text-muted);
+      margin-bottom: 8px;
+    }
+    .theme-cards {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .theme-card {
+      border: 1.5px solid var(--app-border);
+      border-radius: 10px;
+      padding: 10px;
+      cursor: pointer;
+      text-align: left;
+      background: transparent;
+      font-family: inherit;
+    }
+    .theme-card.active {
+      border-color: var(--app-accent);
+      background: var(--app-selected);
+    }
+    .theme-swatch {
+      height: 36px;
+      border-radius: 6px;
+      padding: 7px 8px;
+      margin-bottom: 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      border: 1px solid rgba(127,127,127,.2);
+    }
+    .theme-swatch.dark { background: #1d1d26; }
+    .theme-swatch.light { background: #ffffff; }
+    .sw-line { height: 4px; border-radius: 2px; }
+    .theme-name { font-size: 12.5px; font-weight: 600; color: var(--app-text-primary); }
+    .theme-desc { font-size: 11px; color: var(--app-text-muted); margin-top: 2px; }
+
+    .font-stepper {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--app-subtle);
+      border: 1px solid var(--app-border-soft);
+      border-radius: 10px;
+      padding: 4px;
+    }
+    .font-stepper button {
+      width: 44px;
+      height: 34px;
+      border: 0;
+      border-radius: 7px;
+      background: var(--app-elevated);
+      color: var(--app-text-primary);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .font-stepper button:hover { background: var(--app-hover); }
+    .font-val {
+      font-size: 13px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--app-text-primary);
+    }
+    .width-seg {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px;
+      background: var(--app-subtle);
+      padding: 3px;
+      border-radius: 9px;
+      border: 1px solid var(--app-border-soft);
+    }
+    .width-seg button {
+      height: 32px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--app-text-secondary);
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .width-seg button.active {
+      background: var(--app-elevated);
+      color: var(--app-text-primary);
+      box-shadow: 0 1px 2px rgba(0,0,0,.15);
+    }
+    .device-shell[data-device="phone"] .width-section { display: none; }
+
+    /* Toast */
+    .toast {
+      position: absolute;
+      left: 50%;
+      bottom: 20px;
+      transform: translateX(-50%) translateY(12px);
+      background: var(--app-elevated);
+      border: 1px solid var(--app-accent-border);
+      color: var(--app-text-primary);
+      font-size: 12.5px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      box-shadow: 0 10px 28px rgba(0,0,0,.35);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 150ms, transform 150ms;
+      z-index: 40;
+      white-space: nowrap;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+  <div class="stage">
+    <header class="stage-bar">
+      <div class="stage-brand">
+        <span>EggplantMarkdown · 整体 UI 设计原型</span>
+        <span class="stage-badge">移动 / 平板优先 · 可交互</span>
+      </div>
+      <div class="stage-controls">
+        <div class="seg" id="deviceSeg">
+          <button data-device="phone" class="active">手机 390px</button>
+          <button data-device="tablet">平板 820px</button>
+          <button data-device="desktop">宽屏 / macOS</button>
+        </div>
+        <div class="seg" id="screenSeg">
+          <button data-screen="reader" class="active">阅读视图</button>
+          <button data-screen="home">首页 / 最近</button>
+        </div>
+        <div class="seg" id="themeSeg">
+          <button data-theme="dark" class="active">深色 Dark Purple</button>
+          <button data-theme="light">浅色纸墨</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="stage-canvas">
+      <div class="device-shell" id="appShell" data-device="phone" data-theme="dark">
+        <!-- Phone Status Bar -->
+        <div class="phone-status">
+          <span>19:30</span>
+          <span>5G · 92%</span>
+        </div>
+
+        <!-- Unified Top Bar -->
+        <div class="topbar" id="topbar">
+          <div class="tb-group">
+            <div class="traffic-lights">
+              <span class="tl r"></span><span class="tl y"></span><span class="tl g"></span>
+            </div>
+            <button class="icon-btn" id="btnDir" title="目录">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
+            </button>
+            <button class="icon-btn desktop-only" id="btnHome" title="首页 / 最近打开">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            </button>
+            <button class="icon-btn" id="btnBack" title="后退" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+            </button>
+            <button class="icon-btn desktop-only" id="btnForward" title="前进" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+            </button>
+          </div>
+
+          <div class="tb-title" id="tbTitle" title="点击查看大纲">
+            <span class="tb-title-text" id="docTitle">09 · 给同一本书换运费</span>
+            <span class="tb-ws-pill">learn-blood</span>
+          </div>
+
+          <div class="tb-group">
+            <button class="icon-btn" id="btnFind" title="文内查找 (⌘F)">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            </button>
+            <button class="icon-btn" id="btnAppearance" title="阅读外观">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>
+            </button>
+            <button class="icon-btn" id="btnOutline" title="本文大纲">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12h-8"/><path d="M21 6H8"/><path d="M21 18h-8"/><path d="M3 6v4c0 1.1.9 2 2 2h3"/><path d="M3 10v6c0 1.1.9 2 2 2h3"/></svg>
+            </button>
+          </div>
+
+          <div class="progress-bar" id="progressBar"></div>
+        </div>
+
+        <!-- Find Bar -->
+        <div class="find-bar" id="findBar">
+          <div class="find-input-wrap">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--app-text-muted)"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input id="findInput" placeholder="在本文中查找（含折叠代码）..." />
+            <span class="find-count" id="findCount"></span>
+          </div>
+          <button class="icon-btn" id="findPrev" title="上一个"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m18 15-6-6-6 6"/></svg></button>
+          <button class="icon-btn" id="findNext" title="下一个"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m6 9 6 6 6-6"/></svg></button>
+          <button class="icon-btn" id="findClose" title="关闭"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+        </div>
+
+        <!-- Home / Recent Screen -->
+        <div class="home-screen" id="homeScreen">
+          <div class="home-inner">
+            <div class="home-hero">
+              <div class="home-logo">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>
+              </div>
+              <h1>EggplantMarkdown</h1>
+              <p>离线、只读、高对比代码的本地 Markdown 阅读器</p>
+            </div>
+
+            <div class="home-actions">
+              <button class="btn-primary" id="openFolderBtn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>
+                打开文件夹
+              </button>
+              <button class="btn-secondary" id="openFileBtn">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>
+                打开单个文件
+              </button>
+            </div>
+
+            <div class="section-label">最近打开</div>
+            <div class="recent-card" id="resumeLearnBlood">
+              <div class="recent-icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+              </div>
+              <div class="recent-meta">
+                <div class="recent-title">learn-blood</div>
+                <div class="recent-sub">上次读到：09 · 给同一本书换运费 · 完整示例</div>
+                <div class="recent-path">~/code/blood-projects/learn-blood · 24 篇文档</div>
+              </div>
+            </div>
+            <div class="recent-card" id="resumeSingleDoc">
+              <div class="recent-icon" style="background:var(--app-subtle);color:var(--app-text-secondary)">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>
+              </div>
+              <div class="recent-meta">
+                <div class="recent-title">ARCHITECTURE.md</div>
+                <div class="recent-sub">单篇文档 · 上次读到：三、并发模型</div>
+                <div class="recent-path">~/notes/blood-runtime/ARCHITECTURE.md</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Reader Workspace -->
+        <div class="workspace" id="readerWorkspace">
+          <div class="backdrop" id="backdrop"></div>
+
+          <!-- Left Directory -->
+          <aside class="sidebar" id="sidebar">
+            <div class="panel-head">
+              <div class="panel-title">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--app-accent);flex-shrink:0"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+                <span>learn-blood</span>
+              </div>
+              <button class="icon-btn" id="btnSwitchWs" title="切换工作区" style="width:28px;height:28px">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+              </button>
+            </div>
+            <div class="filter-box">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--app-text-muted)"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input id="dirFilter" placeholder="筛选章节或文档..." />
+            </div>
+            <div class="dir-list" id="dirList"></div>
+          </aside>
+
+          <!-- Reading Area -->
+          <main class="reader-scroll" id="readerScroll">
+            <div class="reader-measure" id="readerMeasure">
+              <article id="chapter" class="markdown-preview"></article>
+            </div>
+          </main>
+
+          <!-- Right Outline / Mobile Bottom Sheet -->
+          <aside class="outline" id="outline">
+            <div class="sheet-handle"></div>
+            <div class="panel-head">
+              <div class="panel-title"><span>本文大纲</span></div>
+              <span style="font-size:11px;color:var(--app-text-muted)" id="outlineCount"></span>
+            </div>
+            <div class="outline-list" id="outlineList"></div>
+          </aside>
+        </div>
+
+        <!-- Appearance Sheet / Popover -->
+        <div class="appearance-panel" id="appearancePanel">
+          <div>
+            <div class="ap-row-title">阅读主题</div>
+            <div class="theme-cards">
+              <button class="theme-card active" data-pick-theme="dark">
+                <div class="theme-swatch dark">
+                  <div class="sw-line" style="width:65%;background:#569cd6"></div>
+                  <div class="sw-line" style="width:90%;background:#d4d4d4;opacity:.6"></div>
+                  <div class="sw-line" style="width:45%;background:#d69d85"></div>
+                </div>
+                <div class="theme-name">深色 Dark Purple</div>
+                <div class="theme-desc">VS Code 基准（默认）</div>
+              </button>
+              <button class="theme-card" data-pick-theme="light">
+                <div class="theme-swatch light">
+                  <div class="sw-line" style="width:65%;background:#5e43a8"></div>
+                  <div class="sw-line" style="width:90%;background:#1c1c1e;opacity:.45"></div>
+                  <div class="sw-line" style="width:45%;background:#a31515"></div>
+                </div>
+                <div class="theme-name">浅色纸墨</div>
+                <div class="theme-desc">高对比白天阅读</div>
+              </button>
+            </div>
+          </div>
+          <div>
+            <div class="ap-row-title">正文字号</div>
+            <div class="font-stepper">
+              <button id="fontDown">A-</button>
+              <span class="font-val" id="fontVal">15px</span>
+              <button id="fontUp">A+</button>
+            </div>
+          </div>
+          <div class="width-section">
+            <div class="ap-row-title">正文宽度（平板 / 桌面）</div>
+            <div class="width-seg" id="widthSeg">
+              <button data-width="comfort" class="active">舒适居中 840px</button>
+              <button data-width="full">铺满窗口</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- In-App Source Code Viewer -->
+        <div class="source-overlay" id="sourceOverlay">
+          <div class="source-bar">
+            <button class="icon-btn" id="closeSource" title="返回文章">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
+            </button>
+            <div class="source-path" id="sourcePath">09-injection/starter/main.blood</div>
+            <span class="lang-pill">blood</span>
+            <button class="copy-pill" id="copySourceBtn">复制全文</button>
+          </div>
+          <div class="source-body" id="sourceBody"></div>
+        </div>
+
+        <div class="toast" id="toast"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="../assets/markdown-preview.js"></script>
+  <script>
+    const CHAPTER_09 = `# 09 · 给同一本书换运费
+
+[目录](../README.md#章节目录) · [上一章](../08-download/) · [完整示例](#完整示例) · [动手练习](#动手练习) · [下一章](../10-option-result/)
+
+网上书店有本书卖 40 元。店里满 100 元包邮，不满 100 元收 6 元运费。
+
+两位顾客各买了两本，第二位结账时用了张包邮券。来看看他们的收据。
+
+\`\`\`text
+普通订单：共 2 本，实付 86 元
+包邮订单：共 2 本，实付 80 元
+\`\`\`
+
+第二位顾客省了 6 元运费。可生成收据时，程序两次调用的都是 \`receipt(2)\`，连个表示「用了券」的参数都没有。
+
+**同样一行代码，怎么打出了两个不同的金额？**
+
+## 先算一笔普通订单
+
+先算算没用券的顾客要付多少钱。这个例子里的书价和运费都是整数，代码里直接用元来算。
+
+\`\`\`rust
+priv fn total(quantity: u64) -> u64 {
+    let amount = 40 * quantity
+    let fee = if amount >= 100 { 0 } else { 6 }
+    amount + fee
+}
+\`\`\`
+
+买两本书要 80 元，加上 6 元运费，一共付 86 元。买三本就满 100 元了，只付 120 元书款。
+
+## 谁来算运费？
+
+### 结账时只需要问一句话
+
+书款一共 80 元，运费怎么算？在 Blood 里，可以用 \`service\` 把这个问题写成一份契约。
+
+\`\`\`rust
+pub service Shipping {
+    fn fee(subtotal: u64) -> u64
+}
+\`\`\`
+
+现在把这份契约用到 \`total\` 里。
+
+\`\`\`rust
+priv fn total(quantity: u64) -> u64 needs { Shipping } {
+    let amount = 40 * quantity
+    amount + Shipping.fee(amount)
+}
+\`\`\`
+
+### 同一个问题，两种答案
+
+普通订单要看小计，包邮订单直接返回 0。每套规则各写成一个 \`layer\`。
+
+\`\`\`rust
+pub layer Shipping.Standard: Shipping {
+    fn fee(subtotal: u64) -> u64 {
+        if subtotal >= 100 { 0 } else { 6 }
+    }
+}
+
+pub layer Shipping.Free: Shipping {
+    fn fee(subtotal: u64) -> u64 { 0 }
+}
+\`\`\`
+
+## 回到开头的两张收据
+
+| 问题 | 写法 | 展开后 |
+|---|---|---|
+| 结账需要什么？ | \`needs { CheckoutNeeds }\` | 价目表和运费服务 |
+| 普通订单具体用哪套？ | \`provide { Store }\` | 书店原价和普通配送 |
+
+\`\`\`text
+receipt(2)
+└── total(2)
+    ├── subtotal(2)        40 × 2 = 80
+    └── Shipping.fee(80)
+        ├── Standard       80 + 6 = 86
+        └── Free           80 + 0 = 80
+\`\`\`
+
+## 完整示例
+
+点击下方折叠区可展开完整代码；右上角复制按钮在触屏下也直接可见。
+
+<details>
+<summary>展开完整的 main.blood，连起来读一遍</summary>
+
+\`\`\`rust
+namespace lesson09
+
+pub service Catalog {
+    fn price() -> u64
+}
+
+pub service Shipping {
+    fn fee(subtotal: u64) -> u64
+}
+
+pub layer Catalog.Store: Catalog {
+    fn price() -> u64 { 40 }
+}
+
+pub layer Shipping.Standard: Shipping {
+    fn fee(subtotal: u64) -> u64 {
+        if subtotal >= 100 { 0 } else { 6 }
+    }
+}
+
+pub layer Shipping.Free: Shipping {
+    fn fee(subtotal: u64) -> u64 { 0 }
+}
+
+priv bundle CheckoutNeeds = { Catalog, Shipping }
+priv bundle Store = { Catalog.Store, Shipping.Standard }
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    provide { Store } {
+        std.sys.Stdio.write_out("普通订单：\${receipt(2)}\\n")?
+    }
+    provide { Catalog.Store, Shipping.Free } {
+        std.sys.Stdio.write_out("包邮订单：\${receipt(2)}\\n")?
+    }
+}
+\`\`\`
+
+</details>
+
+## 动手练习
+
+只需编辑 [starter/main.blood](starter/main.blood)（点击试试应用内只读源码预览！），完成后可与 [参考实现](solution/main.blood) 对照。
+
+| 数量 | 书款（元） | 普通运费（元） | 加急后的运费（元） | 实付（元） |
+|---|---:|---:|---:|---:|
+| 2 本 | 80 | 6 | 6 + 2 = 8 | 88 |
+| 3 本 | 120 | 0 | 0 + 2 = 2 | 122 |
+
+[上一章 · 并发下载两本书](../08-download/) · [目录](../README.md#章节目录) · [下一章 · 给命令行端口设默认值](../10-option-result/)`;
+
+    const STARTER_BLOOD = `namespace lesson09
+
+pub service Catalog {
+    fn price() -> u64
+}
+
+pub service Shipping {
+    fn fee(subtotal: u64) -> u64
+}
+
+pub layer Catalog.Store: Catalog {
+    // TODO(Step 1): 每本定价 40 元。
+    fn price() -> u64 { 0 }
+}
+
+pub layer Shipping.Standard: Shipping {
+    // TODO(Step 1): 满 100 元免邮，否则收 6 元。
+    fn fee(subtotal: u64) -> u64 { 0 }
+}
+
+pub layer Shipping.Free: Shipping {
+    // TODO(Step 1): 包邮始终返回 0，请确认这个默认值。
+    fn fee(subtotal: u64) -> u64 { 0 }
+}
+
+priv bundle CheckoutNeeds = { Catalog, Shipping }
+priv bundle Store = { Catalog.Store, Shipping.Standard }
+
+// TODO(Step 2): 从 Catalog 取单价乘以数量。
+priv fn subtotal(quantity: u64) -> u64 needs { Catalog } { 0 }
+
+// TODO(Step 2): 把书款传给 Shipping.fee，再把运费加到书款上。
+priv fn total(quantity: u64) -> u64 needs { CheckoutNeeds } { 0 }
+
+// TODO(Step 2): 将数量和总价插入“共 … 本，实付 … 元”。
+priv fn receipt(quantity: u64) -> str needs { CheckoutNeeds } { "" }
+
+// TODO(Step 3): 分别打印普通订单和包邮订单的收据，每单买两本。
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError } {}`;
+
+    const CHAPTERS = [
+      { id: 'home', num: '首页', title: 'Learn Blood 教程首页', pin: true },
+      { id: '01', num: '01', title: '猜数字' },
+      { id: '02', num: '02', title: '学生成绩' },
+      { id: '03', num: '03', title: '读写 JSON 配置' },
+      { id: '04', num: '04', title: '命令行待办清单' },
+      { id: '05', num: '05', title: '用 HTTP 读取一本书' },
+      { id: '06', num: '06', title: '提供图书 API' },
+      { id: '07', num: '07', title: '用 SQLite 保存书名' },
+      { id: '08', num: '08', title: '并发下载两本书' },
+      { id: '09', num: '09', title: '给同一本书换运费' },
+      { id: '10', num: '10', title: '给命令行端口设默认值' },
+      { id: '11', num: '11', title: '所有权与借用边界' },
+      { id: '12', num: '12', title: '闭包与环境捕获' },
+      { id: '13', num: '13', title: '惰性迭代器流水线' },
+      { id: '14', num: '14', title: '原生线程与隔离' },
+      { id: 'roadmap', num: '附', title: 'ROADMAP · 进阶加练' },
+    ];
+
+    const shell = document.getElementById('appShell');
+    const chapterEl = document.getElementById('chapter');
+    const readerScroll = document.getElementById('readerScroll');
+    const readerMeasure = document.getElementById('readerMeasure');
+    const sidebar = document.getElementById('sidebar');
+    const outline = document.getElementById('outline');
+    const backdrop = document.getElementById('backdrop');
+    const appearancePanel = document.getElementById('appearancePanel');
+    const findBar = document.getElementById('findBar');
+    const findInput = document.getElementById('findInput');
+    const findCount = document.getElementById('findCount');
+    const sourceOverlay = document.getElementById('sourceOverlay');
+    const homeScreen = document.getElementById('homeScreen');
+    const readerWorkspace = document.getElementById('readerWorkspace');
+    const toastEl = document.getElementById('toast');
+
+    let state = {
+      device: 'phone',
+      theme: 'dark',
+      screen: 'reader',
+      activeChapter: '09',
+      fontSize: 15,
+      widthMode: 'comfort',
+      findMatches: [],
+      findIdx: -1,
+    };
+
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(toastEl._t);
+      toastEl._t = setTimeout(() => toastEl.classList.remove('show'), 1800);
+    }
+
+    function closeOverlays() {
+      sidebar.classList.remove('drawer-open');
+      outline.classList.remove('drawer-open');
+      appearancePanel.classList.remove('open');
+      backdrop.classList.remove('show');
+    }
+
+    function renderChapter() {
+      MarkdownPreview.render(chapterEl, CHAPTER_09, { trustedHtml: true });
+      // Wrap tables for horizontal scrolling
+      for (const tbl of chapterEl.querySelectorAll('table')) {
+        if (tbl.parentElement.classList.contains('table-wrap')) continue;
+        const wrap = document.createElement('div');
+        wrap.className = 'table-wrap';
+        tbl.parentNode.insertBefore(wrap, tbl);
+        wrap.appendChild(tbl);
+      }
+      // Intercept links
+      for (const a of chapterEl.querySelectorAll('a[href]')) {
+        a.addEventListener('click', (e) => {
+          e.preventDefault();
+          const href = a.getAttribute('href');
+          if (href.startsWith('#')) {
+            const id = decodeURIComponent(href.slice(1));
+            const target = document.getElementById(id);
+            if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          } else if (href.endsWith('.blood')) {
+            openSourceViewer('09-injection/' + href);
+          } else {
+            showToast('模拟跳转：' + href);
+          }
+        });
+      }
+      buildOutline();
+      applyTypography();
+    }
+
+    function buildDirectory(filter = '') {
+      const list = document.getElementById('dirList');
+      list.innerHTML = '';
+      const q = filter.trim().toLowerCase();
+      CHAPTERS.forEach((c, idx) => {
+        if (q && !(c.title.toLowerCase().includes(q) || c.num.toLowerCase().includes(q))) return;
+        if (idx === 1 && !q) {
+          const d = document.createElement('div');
+          d.className = 'dir-divider';
+          list.appendChild(d);
+        }
+        const row = document.createElement('div');
+        row.className = 'dir-item' + (c.id === state.activeChapter ? ' active' : '');
+        row.innerHTML = `<span class="dir-num">${c.num}</span><span class="dir-label">${c.title}</span>`;
+        row.addEventListener('click', () => {
+          state.activeChapter = c.id;
+          document.getElementById('docTitle').textContent = c.pin ? c.title : `${c.num} · ${c.title}`;
+          document.getElementById('btnBack').disabled = false;
+          buildDirectory(document.getElementById('dirFilter').value);
+          if (state.device !== 'desktop') closeOverlays();
+          readerScroll.scrollTo({ top: 0, behavior: 'smooth' });
+          showToast('已打开：' + c.title);
+        });
+        list.appendChild(row);
+      });
+    }
+
+    function buildOutline() {
+      const list = document.getElementById('outlineList');
+      list.innerHTML = '';
+      const headings = [...chapterEl.querySelectorAll('h2, h3')];
+      document.getElementById('outlineCount').textContent = headings.length + ' 节';
+      headings.forEach((h, i) => {
+        const btn = document.createElement('button');
+        btn.className = 'outline-item' + (i === 0 ? ' active' : '');
+        btn.dataset.level = h.tagName === 'H2' ? '2' : '3';
+        btn.dataset.target = h.id;
+        btn.textContent = h.textContent;
+        btn.addEventListener('click', () => {
+          h.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          if (state.device !== 'desktop') closeOverlays();
+        });
+        list.appendChild(btn);
+      });
+    }
+
+    function syncScroll() {
+      const max = readerScroll.scrollHeight - readerScroll.clientHeight;
+      const pct = max > 0 ? Math.min(100, Math.max(4, (readerScroll.scrollTop / max) * 100)) : 0;
+      document.getElementById('progressBar').style.width = pct + '%';
+
+      const headings = [...chapterEl.querySelectorAll('h2, h3')];
+      let currentId = headings[0]?.id;
+      const top = readerScroll.getBoundingClientRect().top + 80;
+      for (const h of headings) {
+        if (h.getBoundingClientRect().top <= top) currentId = h.id;
+      }
+      for (const btn of document.querySelectorAll('.outline-item')) {
+        btn.classList.toggle('active', btn.dataset.target === currentId);
+      }
+    }
+
+    function openSourceViewer(relPath) {
+      document.getElementById('sourcePath').textContent = relPath;
+      const body = document.getElementById('sourceBody');
+      const tmp = document.createElement('div');
+      MarkdownPreview.render(tmp, '```rust\n' + STARTER_BLOOD + '\n```');
+      const htmlLines = tmp.querySelector('code').innerHTML.split('\n');
+      body.innerHTML = htmlLines.map((line, i) =>
+        `<div class="code-line"><span class="code-ln">${i + 1}</span><span>${line || ' '}</span></div>`
+      ).join('');
+      sourceOverlay.classList.add('open');
+    }
+
+    function applyTypography() {
+      chapterEl.style.setProperty('--md-size', state.fontSize + 'px');
+      document.getElementById('fontVal').textContent = state.fontSize + 'px';
+      readerMeasure.classList.toggle('full-width', state.widthMode === 'full' && state.device !== 'phone');
+    }
+
+    function setDevice(dev) {
+      state.device = dev;
+      shell.dataset.device = dev;
+      state.fontSize = dev === 'phone' ? 15 : 14;
+      closeOverlays();
+      sidebar.classList.remove('collapsed');
+      outline.classList.remove('collapsed');
+      if (dev === 'desktop') {
+        document.getElementById('btnDir').classList.add('active');
+        document.getElementById('btnOutline').classList.add('active');
+      } else {
+        document.getElementById('btnDir').classList.remove('active');
+        document.getElementById('btnOutline').classList.remove('active');
+      }
+      applyTypography();
+      document.querySelectorAll('#deviceSeg button').forEach(b => b.classList.toggle('active', b.dataset.device === dev));
+    }
+
+    function setTheme(theme) {
+      state.theme = theme;
+      shell.dataset.theme = theme;
+      document.querySelectorAll('#themeSeg button').forEach(b => b.classList.toggle('active', b.dataset.theme === theme));
+      document.querySelectorAll('[data-pick-theme]').forEach(b => b.classList.toggle('active', b.dataset.pickTheme === theme));
+    }
+
+    function setScreen(screen) {
+      state.screen = screen;
+      closeOverlays();
+      homeScreen.classList.toggle('active', screen === 'home');
+      readerWorkspace.style.display = screen === 'reader' ? 'flex' : 'none';
+      document.getElementById('topbar').style.display = screen === 'reader' ? 'flex' : 'none';
+      if (screen === 'home') findBar.classList.remove('open');
+      document.querySelectorAll('#screenSeg button').forEach(b => b.classList.toggle('active', b.dataset.screen === screen));
+    }
+
+    // Find in page (auto-opens <details>)
+    function clearFindMarks() {
+      for (const m of chapterEl.querySelectorAll('mark.em-find')) {
+        m.replaceWith(document.createTextNode(m.textContent));
+      }
+      chapterEl.normalize();
+      state.findMatches = [];
+      state.findIdx = -1;
+      findCount.textContent = '';
+    }
+    function runFind(query) {
+      clearFindMarks();
+      const q = query.trim();
+      if (!q) return;
+      const walker = document.createTreeWalker(chapterEl, NodeFilter.SHOW_TEXT);
+      const nodes = [];
+      while (walker.nextNode()) {
+        if (walker.currentNode.parentElement.closest('button')) continue;
+        nodes.push(walker.currentNode);
+      }
+      const lower = q.toLowerCase();
+      for (const node of nodes) {
+        const text = node.nodeValue;
+        const idx = text.toLowerCase().indexOf(lower);
+        if (idx === -1) continue;
+        const frag = document.createDocumentFragment();
+        let pos = 0, hit;
+        while ((hit = text.toLowerCase().indexOf(lower, pos)) !== -1) {
+          if (hit > pos) frag.appendChild(document.createTextNode(text.slice(pos, hit)));
+          const mark = document.createElement('mark');
+          mark.className = 'em-find';
+          mark.textContent = text.slice(hit, hit + q.length);
+          frag.appendChild(mark);
+          state.findMatches.push(mark);
+          pos = hit + q.length;
+        }
+        if (pos < text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
+        node.replaceWith(frag);
+      }
+      if (state.findMatches.length) {
+        jumpFind(0);
+      } else {
+        findCount.textContent = '0 / 0';
+      }
+    }
+    function jumpFind(idx) {
+      if (!state.findMatches.length) return;
+      state.findMatches.forEach(m => m.classList.remove('em-find-active'));
+      state.findIdx = (idx + state.findMatches.length) % state.findMatches.length;
+      const el = state.findMatches[state.findIdx];
+      el.classList.add('em-find-active');
+      const details = el.closest('details');
+      if (details && !details.open) {
+        details.open = true;
+        showToast('命中折叠区内容，已自动展开');
+      }
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      findCount.textContent = `${state.findIdx + 1} / ${state.findMatches.length}`;
+    }
+
+    // Wire events
+    document.querySelectorAll('#deviceSeg button').forEach(b => b.addEventListener('click', () => setDevice(b.dataset.device)));
+    document.querySelectorAll('#themeSeg button').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.theme)));
+    document.querySelectorAll('#screenSeg button').forEach(b => b.addEventListener('click', () => setScreen(b.dataset.screen)));
+    document.querySelectorAll('[data-pick-theme]').forEach(b => b.addEventListener('click', () => setTheme(b.dataset.pickTheme)));
+
+    document.getElementById('btnDir').addEventListener('click', () => {
+      if (state.device === 'desktop') {
+        sidebar.classList.toggle('collapsed');
+        document.getElementById('btnDir').classList.toggle('active', !sidebar.classList.contains('collapsed'));
+      } else {
+        const opening = !sidebar.classList.contains('drawer-open');
+        closeOverlays();
+        if (opening) { sidebar.classList.add('drawer-open'); backdrop.classList.add('show'); }
+      }
+    });
+    document.getElementById('btnOutline').addEventListener('click', () => {
+      if (state.device === 'desktop') {
+        outline.classList.toggle('collapsed');
+        document.getElementById('btnOutline').classList.toggle('active', !outline.classList.contains('collapsed'));
+      } else {
+        const opening = !outline.classList.contains('drawer-open');
+        closeOverlays();
+        if (opening) { outline.classList.add('drawer-open'); backdrop.classList.add('show'); }
+      }
+    });
+    document.getElementById('tbTitle').addEventListener('click', () => {
+      if (state.device !== 'desktop') document.getElementById('btnOutline').click();
+    });
+    document.getElementById('btnAppearance').addEventListener('click', () => {
+      const opening = !appearancePanel.classList.contains('open');
+      closeOverlays();
+      if (opening) {
+        appearancePanel.classList.add('open');
+        if (state.device === 'phone') backdrop.classList.add('show');
+      }
+    });
+    document.getElementById('btnFind').addEventListener('click', () => {
+      const opening = !findBar.classList.contains('open');
+      findBar.classList.toggle('open', opening);
+      document.getElementById('btnFind').classList.toggle('active', opening);
+      if (opening) findInput.focus(); else clearFindMarks();
+    });
+    document.getElementById('findClose').addEventListener('click', () => {
+      findBar.classList.remove('open');
+      document.getElementById('btnFind').classList.remove('active');
+      clearFindMarks();
+    });
+    findInput.addEventListener('input', (e) => runFind(e.target.value));
+    document.getElementById('findNext').addEventListener('click', () => jumpFind(state.findIdx + 1));
+    document.getElementById('findPrev').addEventListener('click', () => jumpFind(state.findIdx - 1));
+    backdrop.addEventListener('click', closeOverlays);
+
+    document.getElementById('dirFilter').addEventListener('input', (e) => buildDirectory(e.target.value));
+    document.getElementById('btnHome').addEventListener('click', () => setScreen('home'));
+    document.getElementById('btnSwitchWs').addEventListener('click', () => setScreen('home'));
+    document.getElementById('resumeLearnBlood').addEventListener('click', () => setScreen('reader'));
+    document.getElementById('resumeSingleDoc').addEventListener('click', () => { setScreen('reader'); showToast('续读单篇文档'); });
+    document.getElementById('openFolderBtn').addEventListener('click', () => { setScreen('reader'); showToast('模拟打开文件夹：learn-blood'); });
+    document.getElementById('openFileBtn').addEventListener('click', () => { setScreen('reader'); showToast('模拟打开单篇：09-injection/README.md'); });
+
+    document.getElementById('closeSource').addEventListener('click', () => sourceOverlay.classList.remove('open'));
+    document.getElementById('copySourceBtn').addEventListener('click', () => {
+      navigator.clipboard?.writeText(STARTER_BLOOD).catch(() => {});
+      showToast('已复制 starter/main.blood 完整源码');
+    });
+
+    document.getElementById('fontDown').addEventListener('click', () => { state.fontSize = Math.max(12, state.fontSize - 1); applyTypography(); });
+    document.getElementById('fontUp').addEventListener('click', () => { state.fontSize = Math.min(22, state.fontSize + 1); applyTypography(); });
+    document.querySelectorAll('#widthSeg button').forEach(b => b.addEventListener('click', () => {
+      state.widthMode = b.dataset.width;
+      document.querySelectorAll('#widthSeg button').forEach(x => x.classList.toggle('active', x.dataset.width === state.widthMode));
+      applyTypography();
+    }));
+
+    readerScroll.addEventListener('scroll', syncScroll);
+
+    // Init
+    renderChapter();
+    buildDirectory();
+    setDevice('phone');
+  </script>
+</body>
+</html>

@@ -1,0 +1,203 @@
+# EggplantMarkdown · 整体 UI 设计规范
+
+**版本：v1.0（移动端与平板优先 · 深紫暗墨融合主题）**
+
+本规范定义 EggplantMarkdown 的视觉系统、响应式三端布局、组件状态与 WebView 正文桥接契约。它作为 Flutter 实现（含 Codex CLI 实施）的唯一设计真相源，所有色彩、字号、圆角、间距均须集中落地到 `lib/ui/theme/reader_theme.dart`。
+
+---
+
+## 一、设计理念
+
+1. **正文即主角，壳层退后一步**：阅读界面不做花哨装饰或重阴影卡片堆叠；工具栏、侧栏、大纲均通过克制的 1px 细线与半档明度差建立秩序，把最大面积留给文字与代码。
+2. **深色模式微紫暗墨一体化（默认）**：不拿纯中性炭黑外壳硬包一块 `#1D1D26` 正文，而是以 VS Code Dark Purple 的 `#1D1D26` 为视觉圆心，将顶栏、抽屉、卡片和细边框整体调谐到同一套微紫暗墨色阶，让正文与壳层浑然一体。
+3. **手机与平板优先的触控人体工学**：所有触控交互不依赖悬停（Hover）；手机端单手可达、热区 ≥ `48×48dp`；大屏平板与 macOS 自动释放多栏空间，但视觉语言与交互心智完全一致。
+4. **轻纸墨浅色备选**：浅色模式借鉴 EggplantDo 纸墨层次（`#F6F6F8` / `#F2F2F5` / `#FFFFFF` + `#5E43A8` 茄紫），重配高对比度浅色代码高亮，适合白天户外阅读。
+
+---
+
+## 二、色彩 Token（`ReaderColors` ThemeExtension）
+
+| Token | Dark Purple（默认） | Paper Ink（浅色） | 用途 |
+| --- | --- | --- | --- |
+| `readerBg` | `#1D1D26` | `#FFFFFF` | 正文与源码画布背景 |
+| `canvasBg` | `#16161E` | `#F6F6F8` | 启动页底布、空态底布 |
+| `sidebarBg` | `#181822` | `#F2F2F5` | 左目录栏、右大纲栏、抽屉背景 |
+| `toolbarBg` | `#1A1A24` (92%) | `#FAFAFC` (94%) | 顶部导航栏、浮动查找条 |
+| `surfaceElevated` | `#22222E` | `#FFFFFF` | 卡片、Bottom Sheet、Popover、弹窗 |
+| `surfaceSubtle` | `#262634` | `#EFEFF4` | 搜索输入框、药丸徽标、代码语言标签 |
+| `hoverBg` | `#2A2A39` | `#EAEAEF` | 列表悬停与按压反馈（禁用透明黑渐变） |
+| `selectedBg` | `#2B2542` | `#F2EEFA` | 当前目录项、当前大纲小节柔底 |
+| `border` | `#2E2E3E` | `#E4E4EA` | 1px 主边框、栏间分割线、卡片外框 |
+| `borderSoft` | `#252533` | `#EFEFF3` | 列表内部分割线 |
+| `textPrimary` | `#E4E4EC` | `#1C1C1E` | 顶栏标题、活跃目录项、主按钮文字 |
+| `textSecondary` | `#9D9DB0` | `#66666E` | 未选中目录项、大纲文字、工具栏图标 |
+| `textMuted` | `#6E6E82` | `#94949E` | 路径摘要、章号、匹配总数、辅助说明 |
+| `accent` | `#A58BF5` | `#5E43A8` | 选中左侧 2px 指示条、聚焦态、活跃进度 |
+| `accentBg` | `#6E50C9` | `#5E43A8` | 主实心按钮底色（配 `#FFFFFF` 文字） |
+| `accentSoft` | `#2B2542` | `#F2EEFA` | 轻强调胶囊底色 |
+| `accentBorder` | `#4D3E7A` | `#D8CCF4` | 轻强调细边框 |
+| `link` | `#4CA3FF` | `#2F6FED` | UI 链接与交互文字 |
+| `success` | `#73C991` | `#1F8A4C` | 复制成功对勾反馈 |
+| `warning` | `#E5B567` | `#B86E00` | 授权提示、文档更新提示 |
+| `danger` | `#F47074` | `#D9383A` | 路径失效、错误提示 |
+| `searchMatch` | `#5C4D22` | `#FFF0B3` | 文内查找命中高亮底 |
+| `searchMatchActive` | `#9A6B1E` | `#FFD166` | 文内查找当前聚焦项高亮底 |
+
+---
+
+## 三、字体、间距与圆角 Token
+
+### 1. 字体栈
+- **UI 字体**：`PingFang SC`, `.SF Pro Text`, `Noto Sans CJK SC`, `sans-serif`
+- **等宽字体**：`Maple Mono NF`, `JetBrains Mono`, `SF Mono`, `Menlo`, `Consolas`, `monospace`
+- **数字等宽**：章号徽标、查找计数（`3 / 12`）、字号读数（`15px`）、源码行号必须开启 `FontFeature.tabularFigures()`，避免数字跳动。
+
+### 2. UI 排版梯度
+- 首页主标题：`22px` · `w600` · `height: 1.3`
+- 顶栏当前文章标题：`14.5px` · `w600` · `height: 1.3` · 单行省略
+- 目录项 / 大纲 H2 / 卡片标题：`13.5px` · `w500` · `height: 1.4`
+- 大纲 H3 / 搜索输入 / 菜单项：`13px` · `w400` · `height: 1.4`
+- 大纲 H4 / 路径摘要 / 胶囊标签：`11.5px` · `w400` · `height: 1.35`
+
+### 3. 正文排版（WebView 内）
+- 默认字号：**手机 `15px`**，**平板与桌面 `14px`**（支持 `12px–22px` 步进调节，步长 `1px`）
+- 行高：`1.65`（手机）/ `1.6`（平板与桌面）
+- 水平内边距：手机 `16px`，平板竖屏 `32px`，平板横屏/桌面 `48px–52px`
+- 版心最大宽度：
+  - 手机：100% 占宽（配合 `16px` 边距）
+  - 平板/桌面默认「舒适居中」：`max-width: 840px; margin: 0 auto;`
+  - 平板/桌面可选「铺满窗口」：`max-width: none;`（便于与 VS Code 预览等宽对照）
+
+### 4. 圆角与间距
+- 按钮 / 输入框 / 列表选中项圆角：`8px`
+- 卡片 / Popover 圆角：`12px`
+- 手机 Bottom Sheet 顶部圆角：`16px`
+- 栏间分隔线：统一 `1px` 实线（`border`），禁止粗边框与重阴影。
+
+---
+
+## 四、响应式三端布局骨架
+
+布局由 `MediaQuery.sizeOf(context).width` 驱动，触控目标由平台输入类型驱动：
+
+| 断点 | 典型设备 | 顶栏高度 | 左侧目录 | 中间正文 | 右侧大纲 | 外观设置 |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Compact** `< 600dp` | 手机竖屏/小屏 | `48dp`（阅读下滑可收起，轻点/上滑显） | 左侧滑出抽屉（宽 `82%`，上限 `320dp`） | 100% 宽度，`16px` 边距 | 底部抽屉 Bottom Sheet（高 `62%`） | 底部抽屉 Bottom Sheet |
+| **Medium** `600–1023dp` | 平板竖屏 / 窄窗 | `46dp`（常驻） | 可一键切入的侧边抽屉或折叠栏（`260dp`） | 舒适居中（max `840px`） | 右侧滑出抽屉或 Bottom Sheet（`280dp`） | `ShadPopover` 浮层 |
+| **Expanded** `>= 1024dp` | 平板横屏 / macOS | `44dp`（macOS 左侧预留 `76dp` 红黄绿安全区） | 常驻可收起左栏（`260dp`） | 舒适居中（默认）或铺满窗口 | 可独立开关右栏（`220dp`） | `ShadPopover` 浮层 |
+
+> **触控与指针规范**：
+> - 手机/平板触控端，顶栏图标与开关视觉大小 `18–20px`，透明点击热区 ≥ `48×48dp`。
+> - 桌面端悬停采用 `MouseRegion` + 直接背景色切换，禁止 Material `InkWell` 水波纹与 `Colors.transparent` 渐变黑闪。
+
+---
+
+## 五、核心页面与交互细节
+
+### 1. 首页与最近打开（HomeScreen）
+当尚未打开文档、或用户点击「首页 / 切换工作区」时进入：
+- **顶部品牌区**：极简书本图标（`LucideIcons.bookOpen`）+ 「EggplantMarkdown」标题 + 一句副标题（本地只读 Markdown 阅读器）。
+- **双主操作入口**：
+  - 主按钮（实心茄紫 `accentBg`）：`打开文件夹`（`LucideIcons.folderOpen`）
+  - 次按钮（描边 `surfaceElevated` + `1px border`）：`打开单个文件`（`LucideIcons.fileText`）
+  - 手机端纵向并排或两列均分（高度 `48dp`），平板/桌面端居中卡片（最大宽 `560dp`）。
+- **最近打开列表**：
+  - 仅在有记录时显示，分组标题「最近打开」。
+  - 每条卡片包含：类型图标（文件夹 / 单文件）、工作区或文档主标题、上次读到的章节名（如 `上次读到：09 · 给同一本书换运费`）、简短路径与相对时间、尾部删除按钮（`LucideIcons.x`，需防误触热区隔离）。
+  - 点击直接恢复该工作区上次的阅读文档、段落和折叠状态。
+
+### 2. 阅读主视图（ReaderScreen）
+- **顶部导航栏**：
+  - **手机端（Compact）**：
+    - 左侧：`目录`按钮（`LucideIcons.panelLeft`，仅文件夹模式显示；单文件模式换为`首页`） + `后退`按钮（`LucideIcons.chevronLeft`，历史栈可退时显示）。
+    - 中间：当前文档一级标题（单行省略，点击可快速拉起大纲或回到顶部）。
+    - 右侧：`大纲`按钮（`LucideIcons.listTree`） + `查找`按钮（`LucideIcons.search`） + `外观`按钮（`LucideIcons.type` 或 `LucideIcons.slidersHorizontal`）。
+    - 顶栏下沿附一条 `2px` 极细紫光阅读进度条（`accent` @ 70%），无数字干扰。
+  - **平板/桌面端（Medium / Expanded）**：
+    - 左侧（macOS 自动避让交通灯）：`左栏开关`、`首页/最近`、`后退`、`前进`。
+    - 中间：当前文档标题 + 极淡工作区小标签（如 `learn-blood`）。
+    - 右侧：`文内查找`、`阅读外观`、`专注模式`（`LucideIcons.maximize2`）、`右栏大纲开关`（`LucideIcons.panelRight`）。
+- **手机端顶栏自动收起**：
+  - 向下滚动正文超过 `72px` 时顶栏柔和上移隐藏，释放完整阅读屏；向上轻滑或轻点正文空白处立即淡入；当查找条打开时锁定不隐藏。
+
+### 3. 目录抽屉 / 左侧栏（DirectoryPanel）
+- **顶部区域**：
+  - 当前工作区名称（如 `learn-blood`）+ 右侧「切换 / 打开」图标按钮（`LucideIcons.folderSync`）。
+  - 轻量过滤框（`34dp` 高，内嵌 `LucideIcons.search` + 清空按钮），输入即实时过滤树节点并高亮匹配。
+- **节点样式**：
+  - 高度 `38dp`（手机 `44dp`），圆角 `8px`，水平内边距 `10px`。
+  - **合并后的单章节点**（如 `09-injection/README.md`）：若一级标题含前置编号（如 `09 · 给同一本书换运费`），整体以清晰主文字展示；常规目录若为文件夹嵌套则左侧展示 `LucideIcons.chevronRight` 旋转折叠箭头。
+  - **选中态**：背景 `selectedBg`，左侧 `2.5px` 圆角竖条（`accent`），文字 `textPrimary` + `w600`。
+  - **空过滤结果**：温和居中提示「没有匹配的文档」+ 清除筛选按钮。
+
+### 4. 本文大纲（OutlinePanel / OutlineSheet）
+- 顶部标题「本文大纲」+ 当前章节名副标题（手机 Bottom Sheet 顶部带拖拽指示条）。
+- 层级缩进：`H2` 左缩进 `12px`（`13.5px w500`），`H3` 左缩进 `26px`（`13px w400`），`H4` 左缩进 `40px`（`12px muted`）。
+- 滚动联动高亮当前所在小节（背景 `selectedBg` + 左侧 `2px` 竖线 `accent`）。
+- 点击任意条目平滑滚动到正文对应标题，手机端自动收起 Sheet。
+- 若文章无二级及以上标题，显示单行柔和空态「本文暂无章节大纲」。
+
+### 5. 应用内只读源码视图（SourceViewerScreen / Sheet）
+当读者点击正文中指向源码文件的相对链接（如 `starter/main.blood`、`solution/main.blood`、`verify.sh`）：
+- 以全屏视图（手机）或推入/大尺寸面板（平板/桌面）展示，写入访问历史栈，支持「后退」直接回到原文章原段落。
+- **顶栏**：左侧「返回文章」（`LucideIcons.arrowLeft`） + 中间等宽路径（如 `09-injection/starter/main.blood`） + 语言小徽标（如 `blood` / `rust`） + 右侧「复制全文」按钮（`LucideIcons.copy` → `LucideIcons.check`）。
+- **内容区**：复用同一套 WebView + `highlight.js`（对 `.blood` 等无内建语法的语言可按扩展名映射合理近似高亮或纯等宽展示，绝不报错），左侧附低对比度等宽行号，支持横向滚动与自由选中。
+
+### 6. 阅读外观弹层（AppearanceSheet / Popover）
+保持极简，仅 3 组控件：
+1. **外观主题**：两张可视化迷你预览卡并排——「深色 · Dark Purple」（深紫底 + 亮蓝/橙代码微缩条，默认选中带 `accent` 边框）与「浅色 · 纸墨」（纯白底 + 茄紫微缩条）。
+2. **正文字号**：左侧 `A-` 按钮、中间等宽读数（如 `15px`）、右侧 `A+` 按钮，旁边附「恢复默认」文字按钮（非默认值时显示）。
+3. **版心宽度**（仅平板/桌面显示）：双段切换（`舒适居中` / `铺满窗口`）。
+
+### 7. 文内查找浮条（FindBar）
+- 紧贴顶栏下方浮出，单行紧凑布局：搜索输入框 + 等宽计数（如 `2 / 9`，无命中时 `0 / 0` 呈淡红）+ 上一个（`LucideIcons.chevronUp`）+ 下一个（`LucideIcons.chevronDown`）+ 关闭（`LucideIcons.x`）。
+- 若命中位于未展开的 `<details>` 折叠区内，自动展开该 `<details>` 并平滑居中滚入视野。
+
+---
+
+## 六、WebView 正文 CSS 增强规范
+
+在严格保留 [markdown-preview.css](../assets/markdown-preview.css) 深色 VS Code 排版基因的基础上，补齐以下 5 项样式升级：
+
+1. **主题变量化（`[data-theme="dark"]` / `[data-theme="light"]`）**：
+   - `dark`：保持原 `#1D1D26` / `#D4D4D4` / `#3794FF` 与 VS2015 Dark 全部语法色值不变。
+   - `light`：正文 `#FFFFFF`、墨色 `#1C1C1E`、链接 `#2F6FED`、行内代码 `#5E43A8` on `#F2EEFA`、代码块底 `#F6F6F9` + `1px solid #E6E6EB`、引用块底 `#F6F6F9` + `4px solid #5E43A8`，并配一套高对比度浅色 `hljs-*` 配色（关键字 `#5E43A8`、字符串 `#A31515`、注释 `#6A737D`、类型 `#0B7285`、数字 `#098658`）。
+2. **触屏友好代码块复制按钮**：
+   - 默认常驻右上角轻透可见（`opacity: 0.65`），悬停或点击升至 `opacity: 1`；按钮视觉 `28×28px`，触控热区扩大到 `36×36px`；复制成功变为 `#73C991` 对勾 2 秒。
+3. **横向滚动保护**：
+   - `pre` 改为 `white-space: pre; overflow-x: auto; -webkit-overflow-scrolling: touch;`，保护长代码与 ASCII 树图不折行变形。
+   - 渲染时为每个 `<table>` 自动包裹 `.table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; margin-bottom: 1em; }`，保证手机与桌面都不撑宽整页。
+4. **`<details>/<summary>` 折叠区样式**：
+   - 外框 `1px solid var(--md-border)`、圆角 `8px`、轻底色 `var(--md-surface-subtle)`、`summary` 内边距 `10px 14px`、`cursor: pointer`，展开后内文留 `12px 14px` 舒适间距。
+5. **文内查找高亮样式**：
+   - `mark.em-find` 使用 `searchMatch` 底色；当前聚焦项 `mark.em-find-active` 使用 `searchMatchActive` 底色 + `1px` 柔框，保证深浅两套主题均一眼可辨。
+
+---
+
+## 七、Flutter 实现与 JS Bridge 契约（供实施阶段对齐）
+
+### Flutter 工程约束
+- 使用 `ShadApp.custom` 包裹 `MaterialApp`，全局配置 `disableSecondaryBorder: true`，所有控件优先使用 `shadcn_ui` + `LucideIcons`。
+- 主题 Token 集中定义在 `lib/ui/theme/reader_theme.dart`（`ReaderColors`、`ReaderTypography`、`buildReaderShadTheme`）。
+- 保持渲染核心与存储解耦：
+  - `lib/domain/`：文档树模型、自然排序、H1 标题提取、路径解析器、历史栈状态机、续读进度模型（纯 Dart，高覆盖单测）。
+  - `lib/services/`：跨平台文件系统访问、本地相对路径图片读取、持久化存储。
+  - `lib/ui/`：严格按本规范实现的响应式界面与 WebView 壳层。
+
+### WebView ↔ Flutter JS Bridge 协议
+- **Flutter → WebView**：
+  - `renderDocument({ markdown, baseDirId, theme, fontSize, maxWidth, restoreState, targetAnchor })`
+  - `renderSourceCode({ code, language, fileName, theme, fontSize })`
+  - `setAppearance({ theme, fontSize, maxWidth })`
+  - `scrollToHeading(id)`
+  - `findInPage(query)` / `findNext()` / `findPrev()` / `clearFind()`
+  - `captureReadingState()` → 返回 `{ anchorHeadingId, paragraphIndex, scrollRatio, openDetailsIndexes }`
+- **WebView → Flutter**：
+  - `onReady`
+  - `onHeadingsExtracted(headings)`
+  - `onActiveHeadingChanged(headingId)`
+  - `onLinkTapped({ href, kind })`（前端拦截点击，由 Flutter 统一裁决页内锚点 / 文档跳转 / 源码查看 / 外链 / 越权引导）
+  - `onScrollDirectionChanged(direction, progress)`（供手机顶栏自动显隐与顶部进度线使用）
+  - `onFindResult({ current, total })`
+  - `onReadingStateChanged(state)`（防抖回传持久化）
+  - `onCopyText(text)`（由 Flutter 原生剪贴板兜底，确保移动/桌面 WebView 复制 100% 可靠）

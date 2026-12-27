@@ -1,0 +1,22 @@
+name: eggplant_markdown
+description: "A local Markdown reader for macOS."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.13.4
+
+dependencies:
+  shadcn_ui: 0.57.4
+  path: ^1.9.1
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  assets:
+    - assets/
