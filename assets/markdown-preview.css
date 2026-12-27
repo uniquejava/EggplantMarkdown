@@ -82,6 +82,7 @@ body {
   --md-size: 14px;
   --md-line-height: 1.62;
   --md-gutter: 44px;
+  --md-list-indent: 1.25em;
 
   box-sizing: border-box;
   margin: 0;
@@ -115,11 +116,11 @@ body.markdown-preview { min-height: 100vh; }
 }
 
 .markdown-preview p { margin: 0 0 16px; }
-.markdown-preview :is(ul, ol) { margin: 0 0 .85em; padding-inline-start: 30px; }
+.markdown-preview :is(ul, ol) { margin: 0 0 .85em; padding-inline-start: var(--md-list-indent); }
 .markdown-preview li { margin-bottom: 4px; }
 .markdown-preview li p { margin-bottom: .65em; }
 .markdown-preview :is(ul, ol) :is(ul, ol):first-child { margin-bottom: 0; }
-.markdown-preview li.task-list-item { list-style: none; margin-left: -20px; }
+.markdown-preview li.task-list-item { list-style: none; margin-left: calc(-1 * var(--md-list-indent)); }
 .markdown-preview li.task-list-item input[type="checkbox"] {
   margin: 0 8px 0 0;
   accent-color: var(--md-accent);
@@ -206,6 +207,14 @@ body.markdown-preview { min-height: 100vh; }
 .markdown-preview .code-block-wrap {
   position: relative;
   margin: 0 0 16px;
+}
+.markdown-preview :is(ul, ol) > li:not(.task-list-item) > .code-block-wrap,
+.markdown-preview :is(ul, ol) > li:not(.task-list-item) > pre {
+  margin-inline-start: calc(-1 * var(--md-list-indent));
+}
+.markdown-preview :is(ul, ol) > li:not(.task-list-item) > :is(ul, ol) > li:not(.task-list-item) > .code-block-wrap,
+.markdown-preview :is(ul, ol) > li:not(.task-list-item) > :is(ul, ol) > li:not(.task-list-item) > pre {
+  margin-inline-start: calc(-2 * var(--md-list-indent));
 }
 .markdown-preview pre {
   position: relative;
@@ -361,8 +370,9 @@ body.markdown-preview { min-height: 100vh; }
   padding: 0;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 600px), (max-height: 500px) {
   .markdown-preview { --md-gutter: 16px; }
+  .markdown-preview pre { padding: 12px 38px 12px 12px; }
 }
 
 /* ================================

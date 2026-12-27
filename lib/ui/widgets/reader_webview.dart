@@ -25,7 +25,7 @@ class _ReaderWebViewState extends State<ReaderWebView> implements ReaderBridge {
   final _commands = <(int, String)>[];
   bool _ready = false, _failed = false;
   int _rendered = -1;
-  double _availableWidth = 0, _screenWidth = 0;
+  double _availableWidth = 0, _screenWidth = 0, _shortestSide = 0;
   (double, double)? _layout;
   ReaderPreferences? _preferences;
 
@@ -99,6 +99,8 @@ class _ReaderWebViewState extends State<ReaderWebView> implements ReaderBridge {
           : null,
       'gutter': _screenWidth < 600
           ? 16
+          : _shortestSide < 600
+          ? 20
           : _screenWidth < 1024
           ? 32
           : 48,
@@ -187,7 +189,9 @@ class _ReaderWebViewState extends State<ReaderWebView> implements ReaderBridge {
   @override
   Widget build(BuildContext context) {
     final c = context.readerColors;
-    _screenWidth = MediaQuery.sizeOf(context).width;
+    final size = MediaQuery.sizeOf(context);
+    _screenWidth = size.width;
+    _shortestSide = size.shortestSide;
     return ColoredBox(
       color: c.readerBg,
       child: LayoutBuilder(
