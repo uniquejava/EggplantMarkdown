@@ -201,6 +201,10 @@ void main() {
 
     await command(LogicalKeyboardKey.backslash);
     expect(find.byType(DirectoryPanel), findsNothing);
+    // Clicking the title bar on desktop must not toggle the right outline panel.
+    await tester.tap(find.text('learn-blood'));
+    await tester.pumpAndSettle();
+    expect(find.byType(OutlinePanel), findsOneWidget);
     await tester.tap(button('专注模式'));
     await tester.pumpAndSettle();
     expect(find.byType(OutlinePanel), findsNothing);

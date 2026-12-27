@@ -253,58 +253,13 @@ class _ReaderScreenState extends State<ReaderScreen> {
             history.canGoForward ? reader.forward : null,
           ),
         Expanded(
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: _outline,
-            child: Center(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        reader.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: uiText(
-                          c.textPrimary,
-                          size: 14.5,
-                          weight: FontWeight.w600,
-                          height: 1.3,
-                        ),
-                      ),
-                    ),
-                    if (!phone &&
-                        folder &&
-                        MediaQuery.sizeOf(context).width >= 760)
-                      Container(
-                        constraints: const BoxConstraints(maxWidth: 128),
-                        margin: const EdgeInsets.only(left: 10),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: c.surfaceSubtle,
-                          borderRadius: BorderRadius.circular(ReaderRadii.pill),
-                        ),
-                        child: Text(
-                          workspace.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: uiText(
-                            c.textMuted,
-                            size: 11.5,
-                            weight: FontWeight.w400,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+          child: phone
+              ? GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _outline,
+                  child: _titleContent(c, folder, phone, workspace.name),
+                )
+              : _titleContent(c, folder, phone, workspace.name),
         ),
         if (phone) ReaderButton(LucideIcons.listTree, '本文大纲', _outline),
         ReaderButton(
@@ -329,6 +284,57 @@ class _ReaderScreenState extends State<ReaderScreen> {
             active: wide && _right && !_focus,
           ),
       ],
+    );
+  }
+
+  Widget _titleContent(
+    ReaderColors c,
+    bool folder,
+    bool phone,
+    String workspaceName,
+  ) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Flexible(
+              child: Text(
+                reader.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: uiText(
+                  c.textPrimary,
+                  size: 14.5,
+                  weight: FontWeight.w600,
+                  height: 1.3,
+                ),
+              ),
+            ),
+            if (!phone && folder && MediaQuery.sizeOf(context).width >= 760)
+              Container(
+                constraints: const BoxConstraints(maxWidth: 128),
+                margin: const EdgeInsets.only(left: 10),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: c.surfaceSubtle,
+                  borderRadius: BorderRadius.circular(ReaderRadii.pill),
+                ),
+                child: Text(
+                  workspaceName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: uiText(
+                    c.textMuted,
+                    size: 11.5,
+                    weight: FontWeight.w400,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 
