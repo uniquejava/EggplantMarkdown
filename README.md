@@ -22,3 +22,7 @@
 - [整体 UI 设计规范](docs/ui-design.md)
 - [应用图标说明](docs/app-icon.md)
 - [交互式 UI 原型](docs/ui-prototype.html)
+
+## 许可协议
+
+本项目采用 [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE)（`LicenseRef-MITNC-1.0`）。
