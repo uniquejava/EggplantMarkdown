@@ -2,7 +2,7 @@
 
 # EggplantMarkdown
 
-面向 Android 与 macOS 的只读 Markdown 阅读器，默认深色沉浸排版，支持本地文档与 GitHub 仓库直读。
+一款面向手机、平板与桌面的只读 Markdown 阅读器，默认深色沉浸排版，支持本地文档与 GitHub 仓库直读（目前已完成 Android 与 macOS 适配）。
 
 ![EggplantMarkdown macOS 阅读器与 Android 首页实机截图](docs/images/app-preview.webp)
 
