@@ -536,12 +536,15 @@ class ReaderController extends ChangeNotifier {
     }
     ResolvedLink? continuation;
     if (continueLink != null) {
-      final direct = paths
-          .where(
-            (candidate) =>
-                p.posix.join(record.location, candidate) == workspace?.location,
-          )
-          .firstOrNull;
+      final original = workspace?.location;
+      final direct = paths.where((candidate) {
+        if (original == null) return false;
+        if (source is IoWorkspaceFs) {
+          // Document IDs use '/', even when the picker returns a Windows path.
+          return p.equals(p.join(record.location, candidate), original);
+        }
+        return p.posix.join(record.location, candidate) == original;
+      }).firstOrNull;
       if (direct == null && matches.length != 1) {
         status(
           '请选择包含当前文章的教程根目录',

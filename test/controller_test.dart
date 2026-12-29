@@ -6,6 +6,7 @@ import 'package:eggplant_markdown/services/workspace_fs.dart';
 import 'package:eggplant_markdown/state/reader_controller.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'workspace_fixture.dart';
@@ -313,6 +314,32 @@ void main() {
       await other.back();
       expect(other.relPath, chapter);
       expect(store.recent.length, 2);
+    },
+  );
+
+  test(
+    'a folder upgrade distinguishes identical chapters by native path',
+    () async {
+      final root = await Directory.systemTemp.createTemp('reader_chapters_');
+      addTearDown(() => root.delete(recursive: true));
+      for (final folder in ['a', 'b']) {
+        final file = File(p.join(root.path, folder, 'README.md'));
+        await file.create(recursive: true);
+        await file.writeAsString('# Same chapter');
+      }
+      await File(p.join(root.path, 'a', 'next.md')).writeAsString('# Next');
+      final local = ReaderController(store);
+      addTearDown(local.dispose);
+      await local.openWorkspace(
+        await IoWorkspaceFs.fromPath(p.join(root.path, 'a', 'README.md')),
+      );
+      await local.openWorkspace(
+        await IoWorkspaceFs.fromPath(root.path),
+        continueLink: 'next.md',
+      );
+      expect(local.relPath, 'a/next.md');
+      await local.back();
+      expect(local.relPath, 'a/README.md');
     },
   );
 
