@@ -24,7 +24,7 @@ TextStyle uiText(
   double height = 1.4,
 }) => TextStyle(
   color: color,
-  fontSize: size,
+  fontSize: ReaderTypography.uiSize(size),
   fontWeight: weight,
   height: height,
   fontFamilyFallback: ReaderTypography.uiFontFallback,

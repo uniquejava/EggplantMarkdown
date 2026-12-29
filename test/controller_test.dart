@@ -167,11 +167,9 @@ void main() {
     expect(store.preferences.isDark, isTrue);
     expect(store.preferences.comfortWidth, isTrue);
     expect(store.preferences.fontSize, isNull);
-    expect(store.preferences.effectiveFontSize(599.9), 15);
-    expect(store.preferences.effectiveFontSize(600), 14);
-    reader.adjustSize(390, 20);
+    reader.setFontSize(35);
     expect(reader.preferences.fontSize, 22);
-    reader.adjustSize(820, -30);
+    reader.setFontSize(-8);
     expect(reader.preferences.fontSize, 12);
     await store.savePreferences(
       reader.preferences.copyWith(isDark: false, comfortWidth: false),

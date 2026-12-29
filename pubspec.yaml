@@ -1,5 +1,5 @@
 name: eggplant_markdown
-description: "A read-only local Markdown reader for Android and macOS."
+description: "A read-only local Markdown reader for Android, macOS and Windows."
 publish_to: 'none'
 version: 0.1.0+1
 
@@ -15,6 +15,7 @@ dependencies:
   flutter:
     sdk: flutter
   webview_flutter: ^4.14.1
+  webview_flutter_windows: ^1.4.0
   file_picker: ^13.6.3
   shared_preferences: ^2.5.6
   url_launcher: ^6.3.3

@@ -124,11 +124,11 @@ class AppearancePanel extends StatelessWidget {
                       foregroundColor: c.textPrimary,
                       hoverForegroundColor: c.textPrimary,
                       enabled: step < 0 ? size > 12 : size < 22,
-                      onPressed: () => controller.adjustSize(width, step),
+                      onPressed: () => controller.setFontSize(size + step),
                       child: Text(step < 0 ? 'A−' : 'A+'),
                     ),
                   ],
-                  if (size != (context.phone ? 15 : 14))
+                  if (size != prefs.defaultFontSize(width))
                     Expanded(
                       child: ShadButton.ghost(
                         padding: const EdgeInsets.symmetric(horizontal: 4),

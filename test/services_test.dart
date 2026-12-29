@@ -36,9 +36,24 @@ void main() {
   test(
     'read-only IO excludes hidden branches and rejects escapes and symlinks',
     () async {
-      final external = await File('${temp.path}/outside.png')
+      final outside = await Directory('${temp.path}/external').create();
+      final external = await File('${outside.path}/outside.png')
           .writeAsString('private');
-      await Link('${root.path}/alias.png').create(external.path);
+      if (Platform.isWindows) {
+        // Directory junctions also cross the workspace boundary and can be
+        // created on Windows machines without Developer Mode.
+        final junction = await Process.run(
+          'cmd.exe',
+          ['/d', '/c', 'mklink', '/J', r'book\alias', 'external'],
+          workingDirectory: temp.path,
+        );
+        expect(junction.exitCode, 0, reason: junction.stderr.toString());
+        expect(await File('${root.path}/alias/outside.png').exists(), isTrue);
+        expect(await fs.exists('alias/outside.png'), isFalse);
+      } else {
+        await Link('${root.path}/alias.png').create(external.path);
+        expect(await fs.exists('alias.png'), isFalse);
+      }
       expect(
         await fs.listMarkdownEntries(),
         unorderedEquals(['README.md', '09 章/README.md']),
@@ -48,8 +63,7 @@ void main() {
         '# 09 章/starter/main.blood',
       );
       expect(await fs.exists('09 章'), isFalse);
-      expect(await fs.exists('../outside.png'), isFalse);
-      expect(await fs.exists('alias.png'), isFalse);
+      expect(await fs.exists('../external/outside.png'), isFalse);
       expect(await fs.getLastModified('README.md'), greaterThan(0));
       final single = IoWorkspaceFs(
         await IoWorkspaceFs.fromPath('${root.path}/README.md'),

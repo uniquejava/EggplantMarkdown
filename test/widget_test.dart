@@ -4,6 +4,7 @@ import 'package:eggplant_markdown/services/persistence_store.dart';
 import 'package:eggplant_markdown/state/reader_controller.dart';
 import 'package:eggplant_markdown/ui/screens/home_screen.dart';
 import 'package:eggplant_markdown/ui/screens/reader_screen.dart';
+import 'package:eggplant_markdown/ui/theme/reader_theme.dart';
 import 'package:eggplant_markdown/ui/widgets/appearance_panel.dart';
 import 'package:eggplant_markdown/ui/widgets/directory_panel.dart';
 import 'package:eggplant_markdown/ui/widgets/find_bar.dart';
@@ -60,6 +61,23 @@ Future<ReaderController> mount(
   );
   await tester.pumpAndSettle();
   return reader;
+}
+
+void expectSidebarSizes(
+  WidgetTester tester, {
+  required double directory,
+  required double outline,
+}) {
+  final chapterTitle = find.descendant(
+    of: find.byType(DirectoryPanel),
+    matching: find.text('给同一本书换运费'),
+  );
+  final heading = find.descendant(
+    of: find.byType(OutlinePanel),
+    matching: find.text('完整示例'),
+  );
+  expect(tester.widget<Text>(chapterTitle).style!.fontSize, directory);
+  expect(tester.widget<Text>(heading).style!.fontSize, outline);
 }
 
 void main() {
@@ -194,6 +212,116 @@ void main() {
       }
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'Android and macOS keep the original typography and page width',
+    (tester) async {
+      final reader = await mount(tester, const Size(1920, 1000));
+      final prefs = reader.preferences;
+      expect(prefs.effectiveFontSize(599.9), 15);
+      expect(prefs.effectiveFontSize(600), 14);
+      expect(prefs.effectiveFontSize(1920), 14);
+      expect(prefs.maxPageWidth(1920, gutter: 48, isSource: false), 840);
+      expect(tester.getSize(find.byType(DirectoryPanel)).width, 260);
+      expect(tester.getSize(find.byType(OutlinePanel)).width, 276);
+      expectSidebarSizes(tester, directory: 13.5, outline: 12.5);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.macOS,
+    }),
+  );
+
+  testWidgets(
+    'Windows scales centered pages with text and preserves full width mode',
+    (tester) async {
+      final reader = await mount(tester, const Size(2560, 1353));
+      double? pageWidth({bool source = false}) =>
+          reader.preferences.maxPageWidth(2560, gutter: 48, isSource: source);
+      expect(reader.preferences.effectiveFontSize(360), 17);
+      expect(pageWidth(), 1116);
+      expect(pageWidth(source: true), isNull);
+      expect(tester.getSize(find.byType(DirectoryPanel)).width, 320);
+      expect(tester.getSize(find.byType(OutlinePanel)).width, 304);
+      expectSidebarSizes(tester, directory: 15, outline: 14);
+      await tester.tap(button('阅读外观'));
+      await tester.pumpAndSettle();
+      expect(find.text('17px'), findsOneWidget);
+      expect(find.text('恢复默认'), findsNothing);
+      await tester.tap(find.text('A+'));
+      await tester.pumpAndSettle();
+      expect(find.text('18px'), findsOneWidget);
+      expect(pageWidth(), 1176);
+      await tester.tap(find.text('恢复默认'));
+      await tester.pumpAndSettle();
+      expect(pageWidth(), 1116);
+      await tester.tap(find.text('铺满窗口'));
+      await tester.pumpAndSettle();
+      expect(pageWidth(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets('Windows text area grows continuously with both sidebars open', (
+    tester,
+  ) async {
+    final reader = await mount(tester, const Size(1799, 900));
+    reader.setFontSize(20);
+    await tester.pumpAndSettle();
+    double previous = 0;
+    for (final width in [
+      1024,
+      1117,
+      1118,
+      1357,
+      1358,
+      1799,
+      1800,
+      1920,
+      2560,
+    ]) {
+      tester.view.physicalSize = Size(width.toDouble(), 900);
+      await tester.pumpAndSettle();
+      final available = tester
+          .getSize(find.byKey(const ValueKey('body')))
+          .width;
+      final gutter = ReaderMetrics.gutter(tester.view.physicalSize, available);
+      final maxWidth = reader.preferences.maxPageWidth(
+        width.toDouble(),
+        gutter: gutter,
+        isSource: false,
+      )!;
+      final textWidth = available.clamp(0.0, maxWidth) - 2 * gutter;
+      // Two 1dp dividers also take up space between the three columns.
+      if (width == 1920) expect(textWidth, 1198);
+      expect(textWidth, greaterThanOrEqualTo(previous), reason: 'width $width');
+      previous = textWidth;
+    }
+    expect(previous, 1200);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets(
+    'Windows keeps the document below the toolbar across resize breakpoints',
+    (tester) async {
+      final reader = await mount(tester, const Size(1240, 720));
+      final surface = find.byKey(const ValueKey('body'));
+      final original = tester.element(surface);
+      for (final width in [1024.0, 1023.0, 600.0, 599.0, 360.0, 1240.0]) {
+        tester.view.physicalSize = Size(width, 510);
+        await tester.pumpAndSettle();
+        expect(tester.element(surface), same(original));
+        expect(
+          tester.getTopLeft(surface).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(button('目录')).dy),
+        );
+        final panels = width >= 1024 ? findsOneWidget : findsNothing;
+        expect(find.byType(DirectoryPanel), panels);
+        expect(find.byType(OutlinePanel), panels);
+        expect(reader.relPath, chapter);
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
   );
 
   testWidgets('desktop shortcuts and focus restore independent panels', (

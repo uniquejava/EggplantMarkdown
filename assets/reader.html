@@ -42,7 +42,8 @@
         }
       }
 
-      function applyAppearance({ theme, fontSize, maxWidth, gutter, topInset } = {}) {
+      function applyAppearance({ theme, fontSize, maxWidth, gutter, topInset, windows } = {}) {
+        if (windows) root.dataset.platform = 'windows';
         if (theme === 'dark' || theme === 'light') {
           root.setAttribute('data-theme', theme);
         }
@@ -57,7 +58,7 @@
         }
         if (typeof gutter === 'number') {
           content.style.setProperty('--md-gutter', gutter + 'px');
-          content.style.setProperty('--md-line-height', gutter === 16 ? '1.65' : '1.6');
+          content.style.setProperty('--md-line-height', windows ? '1.7' : gutter === 16 ? '1.65' : '1.6');
         }
       }
 

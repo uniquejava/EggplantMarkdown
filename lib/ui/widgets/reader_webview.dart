@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_windows/webview_flutter_windows.dart' as win;
 
 import '../../domain/link_resolver.dart';
 import '../../domain/models.dart';
@@ -26,10 +28,12 @@ class _ReaderWebViewState extends State<ReaderWebView> implements ReaderBridge {
   ReaderController get reader => widget.controller;
   late final _server = LocalAssetServer(() => reader.fs);
   late final _web = WebViewController();
+  final _windows = Platform.isWindows ? win.WebviewController() : null;
   final _commands = <(int, String)>[];
   bool _ready = false, _failed = false;
   int _rendered = -1;
-  double _availableWidth = 0, _screenWidth = 0, _shortestSide = 0;
+  double _availableWidth = 0;
+  Size _window = Size.zero;
   (double, double, double)? _layout;
   ReaderPreferences? _preferences;
 
@@ -47,8 +51,42 @@ class _ReaderWebViewState extends State<ReaderWebView> implements ReaderBridge {
         await _server.close();
         return;
       }
-      await _web.setJavaScriptMode(JavaScriptMode.unrestricted);
       final readerUrl = _server.readerUrl.toString();
+      final windows = _windows;
+      if (windows != null) {
+        await windows.initialize();
+        if (!mounted) return;
+        await windows.setPopupWindowPolicy(win.WebviewPopupWindowPolicy.deny);
+        await windows.setDefaultContextMenusEnabled(false);
+        await windows.setZoomControlEnabled(false);
+        // WebView2 runs document-created scripts on every navigation. Expose
+        // the channel only to this instance's local reader page.
+        await windows.addScriptToExecuteOnDocumentCreated('''
+          if (window === top && location.href === ${jsonEncode(readerUrl)}) {
+            window.EggplantChannel = {
+              postMessage: message => window.chrome.webview.postMessage(message)
+            };
+            window.navigation?.addEventListener('navigate', e => {
+              if (!e.hashChange && e.cancelable) e.preventDefault();
+            });
+          }
+        ''');
+        if (!mounted) return;
+        windows.onLoadError.listen((_) => _fail());
+        windows.url.listen((url) {
+          if (url != 'about:blank' && url.split('#').first != readerUrl) {
+            unawaited(windows.stop());
+            _fail();
+          }
+        });
+        windows.webMessage.listen((message) {
+          if (message is String) _receive(message);
+        });
+        setState(() {});
+        await windows.loadUrl(readerUrl);
+        return;
+      }
+      await _web.setJavaScriptMode(JavaScriptMode.unrestricted);
       await _web.setNavigationDelegate(
         NavigationDelegate(
           onNavigationRequest: (request) {
@@ -62,25 +100,28 @@ class _ReaderWebViewState extends State<ReaderWebView> implements ReaderBridge {
             return NavigationDecision.prevent;
           },
           onWebResourceError: (error) {
-            if (error.isForMainFrame == true && mounted) {
-              setState(() => _failed = true);
-            }
+            if (error.isForMainFrame == true) _fail();
           },
         ),
       );
       await _web.addJavaScriptChannel(
         'EggplantChannel',
-        onMessageReceived: _receive,
+        onMessageReceived: (message) => _receive(message.message),
       );
       await _web.loadRequest(_server.readerUrl);
-    } catch (_) {
-      if (mounted) setState(() => _failed = true);
+    } catch (error) {
+      debugPrint('Reader WebView startup failed: $error');
+      _fail();
     }
   }
 
-  void _receive(JavaScriptMessage message) {
-    if (!mounted) return;
-    final data = jsonDecode(message.message) as Json;
+  void _fail() {
+    if (mounted) setState(() => _failed = true);
+  }
+
+  void _receive(String message) {
+    if (!mounted || _failed) return;
+    final data = jsonDecode(message) as Json;
     if (data['type'] == 'ready') {
       _ready = true;
       _rendered = -1;
@@ -94,21 +135,19 @@ class _ReaderWebViewState extends State<ReaderWebView> implements ReaderBridge {
   void _sync() {
     if (!mounted || !_ready || reader.atHome || _availableWidth <= 0) return;
     final prefs = reader.preferences;
-    final layout = (_screenWidth, _availableWidth, widget.topInset);
+    final layout = (_window.width, _availableWidth, widget.topInset);
+    final gutter = ReaderMetrics.gutter(_window, _availableWidth);
     final opts = <String, dynamic>{
       'theme': prefs.isDark ? 'dark' : 'light',
-      'fontSize': prefs.effectiveFontSize(_screenWidth),
-      'maxWidth': prefs.comfortWidth && _screenWidth >= 600 && !reader.isSource
-          ? 840
-          : null,
+      'fontSize': prefs.effectiveFontSize(_window.width),
+      'maxWidth': prefs.maxPageWidth(
+        _window.width,
+        gutter: gutter,
+        isSource: reader.isSource,
+      ),
+      if (ReaderMetrics.windows) 'windows': true,
       'topInset': widget.topInset,
-      'gutter': _screenWidth < 600
-          ? 16
-          : _shortestSide < 600
-          ? 20
-          : _screenWidth < 1024
-          ? 32
-          : 48,
+      'gutter': gutter,
     };
     if (_rendered != reader.revision) {
       _rendered = reader.revision;
@@ -138,7 +177,7 @@ class _ReaderWebViewState extends State<ReaderWebView> implements ReaderBridge {
     _layout = layout;
     _preferences = prefs;
     for (final (revision, script) in _commands) {
-      if (revision == _rendered) unawaited(_web.runJavaScript(script));
+      if (revision == _rendered) unawaited(_run(script));
     }
     _commands.clear();
   }
@@ -148,8 +187,21 @@ class _ReaderWebViewState extends State<ReaderWebView> implements ReaderBridge {
     if (!_ready || _rendered != reader.revision) {
       _commands.add((reader.revision, script));
     } else {
-      unawaited(_web.runJavaScript(script));
+      unawaited(_run(script));
     }
+  }
+
+  Future<Object?> _run(String script, {bool result = false}) async {
+    if (_failed) return null;
+    final windows = _windows;
+    if (windows != null) {
+      return windows.executeScript(
+        'location.href.split("#")[0] === ${jsonEncode(_server.readerUrl.toString())} && $script',
+      );
+    }
+    if (result) return _web.runJavaScriptReturningResult(script);
+    await _web.runJavaScript(script);
+    return null;
   }
 
   @override
@@ -161,8 +213,9 @@ class _ReaderWebViewState extends State<ReaderWebView> implements ReaderBridge {
       _send('scrollToHeading', id);
       return true;
     }
-    return await _web.runJavaScriptReturningResult(
+    return await _run(
           'window.EggplantBridge.scrollToHeading(${jsonEncode(id)})',
+          result: true,
         ) ==
         true;
   }
@@ -171,8 +224,9 @@ class _ReaderWebViewState extends State<ReaderWebView> implements ReaderBridge {
   Future<ReadingState?> capture() async {
     if (!_ready || _rendered != reader.revision) return null;
     try {
-      final raw = await _web.runJavaScriptReturningResult(
+      final raw = await _run(
         'JSON.stringify(window.EggplantBridge.captureReadingState())',
+        result: true,
       );
       final decoded = jsonDecode(raw as String);
       // Android wraps the JSON string once more than WebKit.
@@ -187,6 +241,7 @@ class _ReaderWebViewState extends State<ReaderWebView> implements ReaderBridge {
   @override
   void dispose() {
     if (identical(reader.bridge, this)) reader.bridge = null;
+    unawaited(_windows?.dispose());
     unawaited(_server.close());
     super.dispose();
   }
@@ -195,8 +250,7 @@ class _ReaderWebViewState extends State<ReaderWebView> implements ReaderBridge {
   Widget build(BuildContext context) {
     final c = context.readerColors;
     final size = MediaQuery.sizeOf(context);
-    _screenWidth = size.width;
-    _shortestSide = size.shortestSide;
+    _window = size;
     return ColoredBox(
       color: c.readerBg,
       child: LayoutBuilder(
@@ -211,11 +265,14 @@ class _ReaderWebViewState extends State<ReaderWebView> implements ReaderBridge {
             );
           }
           if (_rendered != reader.revision ||
-              _layout != (_screenWidth, _availableWidth, widget.topInset) ||
+              _layout != (_window.width, _availableWidth, widget.topInset) ||
               _preferences != reader.preferences) {
             WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
           }
-          return WebViewWidget(controller: _web);
+          final windows = _windows;
+          return windows == null
+              ? WebViewWidget(controller: _web)
+              : win.Webview(windows);
         },
       ),
     );

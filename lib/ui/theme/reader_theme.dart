@@ -1,5 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+
+import '../../domain/models.dart';
 
 /// Semantic color tokens for EggplantMarkdown.
 /// Dark Purple (default) unifies around VS Code Dark Purple (#1D1D26).
@@ -206,14 +209,65 @@ abstract final class ReaderRadii {
   static const double pill = 999;
 }
 
+abstract final class ReaderMetrics {
+  static bool get windows => defaultTargetPlatform == TargetPlatform.windows;
+
+  static double get workspaceBadgeWidth => windows ? 168 : 128;
+
+  static ({double directory, double outline}) sidebars(double width) {
+    if (!windows) return (directory: 260, outline: width >= 1440 ? 276 : 256);
+    // Grow both panels gradually so widening the window never steals text space.
+    final growth = ((width - 1400) / 400).clamp(0.0, 1.0);
+    return (directory: 260 + 60 * growth, outline: 256 + 48 * growth);
+  }
+
+  static double gutter(Size window, double availableWidth) {
+    if (windows) {
+      // Grow the margins gradually as more space becomes available.
+      return (16 + (availableWidth - 600) / 8).clamp(16.0, 48.0);
+    }
+    if (window.width < 600) return 16;
+    if (window.shortestSide < 600) return 20;
+    return window.width < 1024 ? 32 : 48;
+  }
+}
+
+extension ReaderLayoutPreferences on ReaderPreferences {
+  int defaultFontSize(double width) {
+    if (ReaderMetrics.windows) return 17;
+    return width < 600 ? 15 : 14;
+  }
+
+  int effectiveFontSize(double width) => fontSize ?? defaultFontSize(width);
+
+  double? maxPageWidth(
+    double width, {
+    required double gutter,
+    required bool isSource,
+  }) {
+    if (!comfortWidth || width < 600 || isSource) return null;
+    if (!ReaderMetrics.windows) return 840;
+    // Keep about 60 full-width characters per line as the reader zooms.
+    // The shell includes both gutters and CSS caps it at the available width.
+    return 60 * effectiveFontSize(width) + 2 * gutter;
+  }
+}
+
 abstract final class ReaderTypography {
-  static const List<String> uiFontFallback = [
-    'PingFang SC',
-    '.SF Pro Text',
-    'Hiragino Sans GB',
-    'Noto Sans CJK SC',
-    'sans-serif',
-  ];
+  static String get uiFamily =>
+      ReaderMetrics.windows ? 'Segoe UI Variable Text' : 'PingFang SC';
+
+  static double uiSize(double size) => ReaderMetrics.windows ? size + 1.5 : size;
+
+  static List<String> get uiFontFallback => ReaderMetrics.windows
+      ? const ['Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', 'sans-serif']
+      : const [
+          'PingFang SC',
+          '.SF Pro Text',
+          'Hiragino Sans GB',
+          'Noto Sans CJK SC',
+          'sans-serif',
+        ];
 
   static const List<String> monoFontFallback = [
     'Maple Mono NF',
@@ -226,9 +280,10 @@ abstract final class ReaderTypography {
 
   static TextStyle mono(Color color, {double size = 12, FontWeight weight = FontWeight.w400}) {
     return TextStyle(
-      fontFamily: 'Maple Mono NF',
-      fontFamilyFallback: monoFontFallback,
-      fontSize: size,
+      fontFamily: ReaderMetrics.windows ? 'Consolas' : 'Maple Mono NF',
+      fontFamilyFallback:
+          ReaderMetrics.windows ? uiFontFallback : monoFontFallback,
+      fontSize: uiSize(size),
       fontWeight: weight,
       color: color,
       fontFeatures: const [FontFeature.tabularFigures()],
@@ -349,13 +404,13 @@ abstract final class ReaderTheme {
         placeholderAlignment: AlignmentDirectional.centerStart,
         crossAxisAlignment: CrossAxisAlignment.center,
         style: TextStyle(
-          fontSize: 13,
+          fontSize: ReaderTypography.uiSize(13),
           height: 1.3,
           color: c.textPrimary,
           fontFamilyFallback: ReaderTypography.uiFontFallback,
         ),
         placeholderStyle: TextStyle(
-          fontSize: 13,
+          fontSize: ReaderTypography.uiSize(13),
           height: 1.3,
           color: c.textMuted,
           fontFamilyFallback: ReaderTypography.uiFontFallback,
@@ -368,19 +423,19 @@ abstract final class ReaderTheme {
         ),
       ),
       textTheme: ShadTextTheme(
-        family: 'PingFang SC',
+        family: ReaderTypography.uiFamily,
         p: TextStyle(
-          fontSize: 14,
+          fontSize: ReaderTypography.uiSize(14),
           color: c.textPrimary,
           fontFamilyFallback: ReaderTypography.uiFontFallback,
         ),
         small: TextStyle(
-          fontSize: 12.5,
+          fontSize: ReaderTypography.uiSize(12.5),
           color: c.textSecondary,
           fontFamilyFallback: ReaderTypography.uiFontFallback,
         ),
         muted: TextStyle(
-          fontSize: 12,
+          fontSize: ReaderTypography.uiSize(12),
           color: c.textMuted,
           fontFamilyFallback: ReaderTypography.uiFontFallback,
         ),
@@ -410,7 +465,7 @@ abstract final class ReaderTheme {
       brightness: brightness,
       scaffoldBackgroundColor: colors.canvasBg,
       dividerColor: colors.borderSoft,
-      fontFamily: 'PingFang SC',
+      fontFamily: ReaderTypography.uiFamily,
       fontFamilyFallback: ReaderTypography.uiFontFallback,
       scrollbarTheme: ScrollbarThemeData(
         thickness: const WidgetStatePropertyAll(5),

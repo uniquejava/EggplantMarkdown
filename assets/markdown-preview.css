@@ -96,6 +96,18 @@ body {
   min-width: 0;
 }
 
+[data-platform="windows"] :is(.markdown-preview, .source-viewer) {
+  --md-mono: Consolas, "Microsoft YaHei", monospace;
+}
+
+[data-platform="windows"] .markdown-preview {
+  --md-font: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei", sans-serif;
+}
+
+[data-platform="windows"] .source-viewer {
+  font-family: var(--md-mono);
+}
+
 body.markdown-preview { min-height: 100vh; }
 
 .markdown-preview :is(h1, h2, h3, h4, h5, h6) {
@@ -229,6 +241,18 @@ body.markdown-preview { min-height: 100vh; }
 }
 .markdown-preview .code-block-wrap > pre {
   margin: 0;
+}
+/* On Windows, keep horizontally scrolling text clear of the copy button. */
+[data-platform="windows"] .markdown-preview .code-block-wrap {
+  background: var(--md-pre-bg);
+  border: 1px solid var(--md-pre-border);
+  border-radius: 6px;
+  padding-right: 44px;
+}
+[data-platform="windows"] .markdown-preview .code-block-wrap > pre {
+  background: none;
+  border: 0;
+  padding-right: 0;
 }
 .markdown-preview pre code {
   display: inline-block;

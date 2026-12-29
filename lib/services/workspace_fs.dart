@@ -133,7 +133,8 @@ class IoWorkspaceFs extends WorkspaceFs {
         if (entity is Directory) {
           await visit(entity);
         } else if (entity is File && isMarkdown(name)) {
-          files.add(p.relative(entity.path, from: root));
+          // Document IDs and Markdown links always use URL separators.
+          files.add(p.split(p.relative(entity.path, from: root)).join('/'));
         }
       }
     }

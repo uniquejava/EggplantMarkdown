@@ -167,7 +167,6 @@ class ReaderPreferences {
   final bool isDark, comfortWidth;
   final int? fontSize;
 
-  int effectiveFontSize(double width) => fontSize ?? (width < 600 ? 15 : 14);
   ReaderPreferences copyWith({
     bool? isDark,
     bool? comfortWidth,

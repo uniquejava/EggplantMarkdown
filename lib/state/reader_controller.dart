@@ -895,11 +895,8 @@ class ReaderController extends ChangeNotifier {
     _notify();
   }
 
-  void adjustSize(double width, int delta) => setPreferences(
-    preferences.copyWith(
-      fontSize: preferences.effectiveFontSize(width) + delta,
-    ),
-  );
+  void setFontSize(int size) =>
+      setPreferences(preferences.copyWith(fontSize: size));
   void resetSize() => setPreferences(preferences.copyWith(resetSize: true));
 
   void openFind() {

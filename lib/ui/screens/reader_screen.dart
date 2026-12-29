@@ -178,7 +178,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   Map<SingleActivator, VoidCallback> _shortcuts(double width) {
-    void increase() => reader.adjustSize(width, 1);
+    void adjust(int step) =>
+        reader.setFontSize(reader.preferences.effectiveFontSize(width) + step);
+    void increase() => adjust(1);
     return {
       const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _find,
       const SingleActivator(LogicalKeyboardKey.bracketLeft, meta: true):
@@ -192,7 +194,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
           increase,
       const SingleActivator(LogicalKeyboardKey.numpadAdd, meta: true): increase,
       const SingleActivator(LogicalKeyboardKey.minus, meta: true): () =>
-          reader.adjustSize(width, -1),
+          adjust(-1),
       const SingleActivator(LogicalKeyboardKey.digit0, meta: true):
           reader.resetSize,
       const SingleActivator(LogicalKeyboardKey.escape): _escape,
@@ -321,7 +323,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
             ),
             if (!phone && folder && MediaQuery.sizeOf(context).width >= 760)
               Container(
-                constraints: const BoxConstraints(maxWidth: 128),
+                constraints: BoxConstraints(
+                  maxWidth: ReaderMetrics.workspaceBadgeWidth,
+                ),
                 margin: const EdgeInsets.only(left: 10),
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 decoration: BoxDecoration(
@@ -348,7 +352,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
   /// On phones the toolbar floats over the web view instead of sharing the
   /// column with it, so hiding it never resizes the viewport mid-scroll.
   bool get _overlayChrome =>
-      context.phone && !reader.isSource && !reader.find.isOpen;
+      context.phone &&
+      !ReaderMetrics.windows &&
+      !reader.isSource &&
+      !reader.find.isOpen;
 
   double get _chromeHeight => context.touch ? 48 : context.titleBarHeight;
 
@@ -405,6 +412,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final width = MediaQuery.sizeOf(context).width;
     final phone = context.phone;
     final wide = context.wide;
+    final panels = ReaderMetrics.sidebars(width);
     return ListenableBuilder(
       listenable: reader,
       builder: (context, _) {
@@ -497,7 +505,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                                 children: [
                                   if (wide && folder && _left && !_focus) ...[
                                     SizedBox(
-                                      width: 260,
+                                      width: panels.directory,
                                       child: DirectoryPanel(
                                         key: ValueKey(
                                           reader.workspace!.location,
@@ -532,7 +540,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                                       color: c.border,
                                     ),
                                     SizedBox(
-                                      width: width >= 1440 ? 276 : 256,
+                                      width: panels.outline,
                                       child: OutlinePanel(controller: reader),
                                     ),
                                   ],
