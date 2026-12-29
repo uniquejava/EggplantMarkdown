@@ -12,7 +12,9 @@ import '../widgets/find_bar.dart';
 import '../widgets/github_panel.dart';
 import '../widgets/outline_panel.dart';
 import '../widgets/reader_controls.dart';
+import '../widgets/reader_sheet.dart';
 import '../widgets/reader_webview.dart';
+import '../widgets/settings_panel.dart';
 import '../widgets/source_viewer_bar.dart';
 import '../widgets/windows_title_bar.dart';
 
@@ -118,7 +120,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   void _outline() {
     if (context.phone) {
-      _sheet(outline: true);
+      _showOutlineSheet();
     } else if (context.wide) {
       _setSidebars(outline: !_outlineVisible);
     } else {
@@ -126,56 +128,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
     }
   }
 
-  void _sheet({bool outline = false}) {
-    final c = context.readerColors;
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: false,
-      backgroundColor: c.surfaceElevated,
-      barrierColor: c.backdrop,
-      clipBehavior: Clip.antiAlias,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(
-          top: Radius.circular(ReaderRadii.sheet),
+  void _showOutlineSheet() {
+    showReaderSheet<void>(
+      context,
+      (sheetContext) => ListenableBuilder(
+        listenable: reader,
+        builder: (_, _) => OutlinePanel(
+          controller: reader,
+          close: () => Navigator.pop(sheetContext),
         ),
       ),
-      builder: (sheetContext) {
-        final height = MediaQuery.sizeOf(sheetContext).height;
-        return SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 36,
-                height: 4,
-                margin: const EdgeInsets.only(top: 9, bottom: 4),
-                decoration: BoxDecoration(
-                  color: c.border,
-                  borderRadius: BorderRadius.circular(ReaderRadii.pill),
-                ),
-              ),
-              if (outline)
-                Flexible(
-                  child: SizedBox(
-                    height: height * .62 - 17,
-                    child: ListenableBuilder(
-                      listenable: reader,
-                      builder: (_, _) => OutlinePanel(
-                        controller: reader,
-                        close: () => Navigator.pop(sheetContext),
-                      ),
-                    ),
-                  ),
-                )
-              else
-                Flexible(child: AppearancePanel(controller: reader)),
-            ],
-          ),
-        );
-      },
+      heightFactor: .62,
     );
   }
 
@@ -208,9 +171,15 @@ class _ReaderScreenState extends State<ReaderScreen> {
     };
   }
 
-  Widget _appearance() {
+  Widget _appearance({required bool showAbout}) {
     final c = context.readerColors;
-    if (context.phone) return ReaderButton(LucideIcons.type, '阅读外观', _sheet);
+    if (context.phone) {
+      return ReaderButton(
+        LucideIcons.type,
+        '阅读设置',
+        () => showSettings(context, reader, showAbout: showAbout),
+      );
+    }
     return ShadPopover(
       controller: _popover,
       padding: EdgeInsets.zero,
@@ -229,17 +198,41 @@ class _ReaderScreenState extends State<ReaderScreen> {
         ),
         child: AppearancePanel(controller: reader),
       ),
-      child: ReaderButton(LucideIcons.type, '阅读外观', _popover.toggle),
+      child: ReaderButton(LucideIcons.type, '阅读设置', _popover.toggle),
     );
   }
 
-  Widget _toolbar(bool folder) {
+  Widget _toolbar(bool folder, double availableWidth) {
     final c = context.readerColors;
     final phone = context.phone;
     final wide = context.wide;
-    final workspace = reader.workspace!;
     final history = reader.history;
-    final title = _titleContent(c, folder, phone, workspace.name);
+    final showRepository = reader.isGitHub && !folder;
+    // Reserve a touch target each for home/directory, title, find and settings.
+    // The title also opens the outline. About can move to the settings header.
+    final requiredSlots =
+        4 + (history.canGoBack ? 1 : 0) + (showRepository ? 1 : 0);
+    final spareSlots =
+        (availableWidth / ReaderMetrics.touchToolSize).floor() - requiredSlots;
+    final aboutInSettings = phone && !ReaderMetrics.windows && spareSlots < 1;
+    final showOutlineButton =
+        phone && (ReaderMetrics.windows || spareSlots >= 2);
+    final title = Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: Text(
+          reader.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: uiText(
+            c.textPrimary,
+            size: 14.5,
+            weight: FontWeight.w600,
+            height: 1.3,
+          ),
+        ),
+      ),
+    );
     return Row(
       children: [
         if (folder)
@@ -268,7 +261,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
               ? WindowDragArea(
                   child: Padding(
                     padding: EdgeInsets.only(
-                      left: wide ? context.captionWidth : 0,
+                      left: wide
+                          ? context.captionWidth + ReaderMetrics.desktopToolSize
+                          : 0,
                     ),
                     child: title,
                   ),
@@ -281,20 +276,21 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 )
               : title,
         ),
-        if (reader.isGitHub && !folder)
+        if (showRepository)
           ReaderButton(
             LucideIcons.gitBranch,
             'GitHub 仓库',
             () => showGitHubPanel(context, reader),
           ),
-        if (phone) ReaderButton(LucideIcons.listTree, '本文大纲', _outline),
+        if (showOutlineButton)
+          ReaderButton(LucideIcons.listTree, '本文大纲', _outline),
         ReaderButton(
           LucideIcons.search,
           '文内查找',
           _find,
           active: reader.find.isOpen,
         ),
-        _appearance(),
+        _appearance(showAbout: aboutInSettings),
         if (wide)
           ReaderButton(
             _focus ? LucideIcons.minimize2 : LucideIcons.maximize2,
@@ -309,60 +305,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
             _outline,
             active: wide && _outlineVisible,
           ),
+        if (!aboutInSettings) const AboutButton(),
       ],
-    );
-  }
-
-  Widget _titleContent(
-    ReaderColors c,
-    bool folder,
-    bool phone,
-    String workspaceName,
-  ) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Flexible(
-              child: Text(
-                reader.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: uiText(
-                  c.textPrimary,
-                  size: 14.5,
-                  weight: FontWeight.w600,
-                  height: 1.3,
-                ),
-              ),
-            ),
-            if (!phone && folder && MediaQuery.sizeOf(context).width >= 760)
-              Container(
-                constraints: BoxConstraints(
-                  maxWidth: ReaderMetrics.workspaceBadgeWidth,
-                ),
-                margin: const EdgeInsets.only(left: 10),
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: c.surfaceSubtle,
-                  borderRadius: BorderRadius.circular(ReaderRadii.pill),
-                ),
-                child: Text(
-                  workspaceName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: uiText(
-                    c.textMuted,
-                    size: 11.5,
-                    weight: FontWeight.w400,
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -420,7 +364,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 child: ReaderToolbar(
                   child: reader.isSource
                       ? SourceViewerBar(controller: reader)
-                      : _toolbar(folder),
+                      : LayoutBuilder(
+                          builder: (_, bounds) =>
+                              _toolbar(folder, bounds.maxWidth),
+                        ),
                 ),
               ),
               if (ReaderMetrics.windows)

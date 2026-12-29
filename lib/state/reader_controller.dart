@@ -151,7 +151,7 @@ class ReaderController extends ChangeNotifier {
     _notify();
     if (initialPath.isNotEmpty) {
       await openWorkspace(await IoWorkspaceFs.fromPath(initialPath));
-    } else if (recent.isNotEmpty) {
+    } else if (preferences.resumeOnStartup && recent.isNotEmpty) {
       await openWorkspace(recent.first);
     }
   }

@@ -174,6 +174,7 @@ void main() {
       });
       expect(previous.showDirectory, isTrue);
       expect(previous.showOutline, isTrue);
+      expect(previous.resumeOnStartup, isTrue);
       expect(previous.isDark, isFalse);
       expect(previous.fontSize, 18);
     },
@@ -200,11 +201,31 @@ void main() {
       'comfortWidth': false,
       'showDirectory': false,
       'showOutline': true,
+      'resumeOnStartup': true,
       'fontSize': 12,
     });
     reader.resetSize();
     expect(store.preferences.fontSize, isNull);
   });
+
+  test(
+    'starting at home preserves recents and respects explicit paths',
+    () async {
+      await reader.openWorkspace(fs.record);
+      await reader.openDocument(chapter);
+      reader.setPreferences(
+        reader.preferences.copyWith(resumeOnStartup: false),
+      );
+      reader.setFontSize(18);
+      final next = ReaderController(store, openFs: (_) => fs);
+      addTearDown(next.dispose);
+      await next.initialize(initialPath: '');
+      expect(next.atHome, isTrue);
+      expect(next.recent.single.lastDocument, chapter);
+      await next.initialize(initialPath: Directory.current.path);
+      expect(next.atHome, isFalse);
+    },
+  );
 
   test(
     'recent list is bounded, deduplicated, removable and progress is scoped',

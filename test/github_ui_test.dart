@@ -76,6 +76,40 @@ Future<void> saveToken(WidgetTester tester, String action) async {
 }
 
 void main() {
+  testWidgets('a narrow GitHub file keeps the title tappable after a jump', (
+    tester,
+  ) async {
+    final (reader, _) = await mountHome(tester, const Size(320, 680));
+    expect(
+      await reader.openGitHub('github.com/org/book/blob/main/README.md'),
+      isTrue,
+    );
+    await reader.jump('chapter');
+    await tester.pumpAndSettle();
+    expect(reader.history.canGoBack, isTrue);
+    expect(reader.workspace!.isFolder, isFalse);
+    final title = find
+        .ancestor(
+          of: find.text(reader.title),
+          matching: find.byType(GestureDetector),
+        )
+        .first;
+    expect(tester.getSize(title).shortestSide, greaterThanOrEqualTo(48));
+    await tester.tap(title);
+    await tester.pumpAndSettle();
+    expect(find.text('本文大纲'), findsOneWidget);
+    await tester.tapAt(const Offset(12, 55));
+    await tester.pumpAndSettle();
+    Finder button(String label) => find.byWidgetPredicate(
+      (widget) => widget is ReaderButton && widget.label == label,
+    );
+    await tester.tap(button('阅读设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(button('关于'));
+    await tester.pumpAndSettle();
+    expect(find.text('关于 EggplantMarkdown'), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   for (final size in [const Size(390, 844), const Size(1240, 820)]) {
     testWidgets('$size opens a public repository from a pasted URL', (
       tester,

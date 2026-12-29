@@ -88,6 +88,87 @@ void main() {
     const Size(820, 900),
     const Size(1240, 820),
   ]) {
+    testWidgets(
+      'Settings and About $size open independently from home and the reader',
+      (tester) async {
+        final reader = await mount(tester, size, home: true);
+        await tester.tap(button('关于'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AppearancePanel), findsNothing);
+        final version = [appBuildName, appBuildNumber].nonNulls.join('+');
+        expect(appBuildName, isNotEmpty);
+        expect(find.text('v$version'), findsOneWidget);
+        expect(find.text('© 2026 uniquejava'), findsOneWidget);
+        expect(
+          find.text('github.com/uniquejava/EggplantMarkdown'),
+          findsOneWidget,
+        );
+        final link = find.ancestor(
+          of: find.text('github.com/uniquejava/EggplantMarkdown'),
+          matching: find.byType(ReaderRow),
+        );
+        expect(tester.getSize(link).height, greaterThanOrEqualTo(48));
+        await tester.tap(button('关闭关于'));
+        await tester.pumpAndSettle();
+        await tester.tap(button('设置'));
+        await tester.pumpAndSettle();
+        expect(find.text('关于 EggplantMarkdown'), findsNothing);
+        expect(find.text('外观主题'), findsOneWidget);
+        expect(
+          tester.widget<ShadSwitch>(find.byType(ShadSwitch)).value,
+          isTrue,
+        );
+        await tester.tap(find.byType(ShadSwitch));
+        await tester.pumpAndSettle();
+        expect(reader.preferences.resumeOnStartup, isFalse);
+        await tester.tap(find.text('浅色 · 纸墨'));
+        await tester.pumpAndSettle();
+        expect(reader.preferences.isDark, isFalse);
+        await tester.tap(button('关闭设置'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('打开文件夹'));
+        await tester.pumpAndSettle();
+        final document = reader.relPath;
+        await tester.tap(button('阅读设置'));
+        await tester.pumpAndSettle();
+        expect(find.text('设置与关于'), findsNothing);
+        expect(find.text('外观主题'), findsOneWidget);
+        expect(find.text('关于 EggplantMarkdown'), findsNothing);
+        expect(
+          tester.widget<ShadSwitch>(find.byType(ShadSwitch)).value,
+          isFalse,
+        );
+        await tester.tapAt(const Offset(10, 60));
+        await tester.pumpAndSettle();
+        await tester.tap(button('关于'));
+        await tester.pumpAndSettle();
+        expect(find.text('v$version'), findsOneWidget);
+        expect(find.byType(AppearancePanel), findsNothing);
+        String? copied;
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(SystemChannels.platform, (
+          call,
+        ) async {
+          if (call.method == 'Clipboard.setData') {
+            copied = call.arguments['text'];
+          }
+          return null;
+        });
+        addTearDown(
+          () =>
+              messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+        );
+        await tester.tap(button('复制仓库地址'));
+        await tester.pumpAndSettle();
+        expect(copied, 'https://github.com/uniquejava/EggplantMarkdown');
+        expect(find.text('已复制仓库地址'), findsOneWidget);
+        await tester.tap(button('关闭关于'));
+        await tester.pumpAndSettle();
+        expect(find.byType(AppearancePanel), findsNothing);
+        expect(reader.relPath, document);
+      },
+    );
+
     testWidgets('Home $size can remove records and open a workspace', (
       tester,
     ) async {
@@ -141,7 +222,7 @@ void main() {
         await tester.tap(find.text('完整示例'));
         await tester.pumpAndSettle();
         expect(reader.activeHeading, '完整示例');
-        await tester.tap(button('阅读外观'));
+        await tester.tap(button('阅读设置'));
         await tester.pumpAndSettle();
         expect(find.byType(AppearancePanel), findsOneWidget);
         expect(find.text('舒适居中'), phone ? findsNothing : findsOneWidget);
@@ -182,11 +263,25 @@ void main() {
   }
 
   testWidgets(
+    'narrow phones keep About and open the outline from the article title',
+    (tester) async {
+      final reader = await mount(tester, const Size(320, 680));
+      expect(button('关于').hitTestable(), findsOneWidget);
+      expect(button('阅读设置').hitTestable(), findsOneWidget);
+      expect(button('本文大纲'), findsNothing);
+      await tester.tap(find.text(reader.title));
+      await tester.pumpAndSettle();
+      expect(find.byType(OutlinePanel), findsOneWidget);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
     'rotation retains the reading surface and respects phone touch targets',
     (tester) async {
       final reader = await mount(tester, const Size(390, 844));
       final surface = tester.element(find.text('WebView stub'));
-      for (final label in ['目录', '后退', '阅读外观', '本文大纲', '文内查找']) {
+      for (final label in ['目录', '后退', '阅读设置', '本文大纲', '文内查找', '关于']) {
         final size = tester.getSize(button(label));
         expect(size.width, greaterThanOrEqualTo(48));
         expect(size.height, greaterThanOrEqualTo(48));
@@ -247,7 +342,7 @@ void main() {
       expect(tester.getSize(find.byType(DirectoryPanel)).width, 320);
       expect(tester.getSize(find.byType(OutlinePanel)).width, 304);
       expectSidebarSizes(tester, directory: 15, outline: 14);
-      await tester.tap(button('阅读外观'));
+      await tester.tap(button('阅读设置'));
       await tester.pumpAndSettle();
       expect(find.text('17px'), findsOneWidget);
       expect(find.text('恢复默认'), findsNothing);
@@ -360,7 +455,21 @@ void main() {
         tester.view.physicalSize = Size(width, 510);
         await tester.pumpAndSettle();
         final drag = tester.getRect(find.byType(WindowDragArea));
-        final lastTool = button(width < 600 ? '阅读外观' : '切换大纲');
+        final lastTool = button('关于');
+        expect(
+          find.descendant(
+            of: find.byType(WindowDragArea),
+            matching: find.byType(Text),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byType(WindowDragArea),
+            matching: find.text(reader.title),
+          ),
+          findsOneWidget,
+        );
         expect(drag.width, greaterThan(40));
         expect(bounds['dragLeft'], drag.left.ceil());
         expect(bounds['dragRight'], drag.right.ceil());
@@ -514,7 +623,13 @@ void main() {
     await command(LogicalKeyboardKey.backslash);
     expect(find.byType(DirectoryPanel), findsNothing);
     // Clicking the title bar on desktop must not toggle the right outline panel.
-    await tester.tap(find.text('learn-blood'));
+    expect(find.text(reader.workspace!.name), findsNothing);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(ReaderToolbar),
+        matching: find.text(reader.title),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.byType(OutlinePanel), findsOneWidget);
     await tester.tap(button('专注模式'));

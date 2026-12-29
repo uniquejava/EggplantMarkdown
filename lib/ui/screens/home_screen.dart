@@ -6,6 +6,7 @@ import '../../state/reader_controller.dart';
 import '../theme/reader_theme.dart';
 import '../widgets/github_panel.dart';
 import '../widgets/reader_controls.dart';
+import '../widgets/settings_panel.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key, required this.controller});
@@ -14,6 +15,11 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.readerColors;
+    final settingsHeight =
+        8 +
+        (context.touch
+            ? ReaderMetrics.touchToolSize
+            : ReaderMetrics.desktopToolSize);
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) => GitHubTokenPrompt(
@@ -23,18 +29,22 @@ class HomeScreen extends StatelessWidget {
           body: SafeArea(
             child: Stack(
               children: [
-                LayoutBuilder(
-                  builder: (_, viewport) => SingleChildScrollView(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: viewport.maxHeight,
-                      ),
-                      child: Center(
+                Padding(
+                  padding: EdgeInsets.only(top: settingsHeight),
+                  child: LayoutBuilder(
+                    builder: (_, viewport) => SingleChildScrollView(
+                      child: Container(
+                        alignment: Alignment.center,
+                        constraints: BoxConstraints(
+                          minHeight: viewport.maxHeight,
+                        ),
                         child: Container(
                           constraints: const BoxConstraints(maxWidth: 608),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 24,
-                            vertical: 40,
+                          padding: EdgeInsets.fromLTRB(
+                            24,
+                            8,
+                            24,
+                            settingsHeight + 8,
                           ),
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
@@ -168,6 +178,21 @@ class HomeScreen extends StatelessWidget {
                         ),
                       ),
                     ),
+                  ),
+                ),
+                Positioned(
+                  top: 8,
+                  right: 12,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ReaderButton(
+                        LucideIcons.settings,
+                        '设置',
+                        () => showSettings(context, controller),
+                      ),
+                      const AboutButton(),
+                    ],
                   ),
                 ),
                 if (controller.busy)

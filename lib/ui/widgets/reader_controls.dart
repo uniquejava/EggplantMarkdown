@@ -84,7 +84,12 @@ class ReaderButton extends StatelessWidget {
         pressedBackgroundColor: c.selectedBg,
       ),
     );
-    if (touch) return button;
+    if (touch) {
+      // Constrain the outer decoration as well as the icon button itself.
+      return inToolbar
+          ? SizedBox.square(dimension: size, child: button)
+          : button;
+    }
     const delay = Duration(milliseconds: 500);
     final style = uiText(c.textPrimary, size: ReaderMetrics.tooltipFontSize);
     if (!inToolbar) {

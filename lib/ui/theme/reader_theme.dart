@@ -229,8 +229,6 @@ abstract final class ReaderMetrics {
   static double captionButtonWidth(double width) => width < 600 ? 36 : 46;
   static double captionWidth(double width) => 3 * captionButtonWidth(width);
 
-  static double get workspaceBadgeWidth => windows ? 168 : 128;
-
   static ({double directory, double outline}) sidebars(double width) {
     if (!windows) return (directory: 260, outline: width >= 1440 ? 276 : 256);
     // Grow both panels gradually so widening the window never steals text space.

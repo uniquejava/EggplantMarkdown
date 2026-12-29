@@ -178,6 +178,26 @@ class AppearancePanel extends StatelessWidget {
                   ),
                 ),
               ],
+              Divider(height: 28, color: c.border),
+              ShadSwitch(
+                value: prefs.resumeOnStartup,
+                onChanged: (value) => controller.setPreferences(
+                  prefs.copyWith(resumeOnStartup: value),
+                ),
+                padding: EdgeInsets.zero,
+                label: Container(
+                  width: double.infinity,
+                  constraints: BoxConstraints(
+                    minHeight: context.touch
+                        ? ReaderMetrics.touchToolSize
+                        : ReaderMetrics.desktopToolSize,
+                  ),
+                  alignment: Alignment.centerLeft,
+                  color: Colors.transparent,
+                  padding: const EdgeInsets.only(left: 10),
+                  child: Text('启动时继续上次阅读', style: uiText(c.textPrimary)),
+                ),
+              ),
             ],
           ),
         );

@@ -164,10 +164,12 @@ class ReaderPreferences {
     this.comfortWidth = true,
     this.showDirectory = true,
     this.showOutline = true,
+    this.resumeOnStartup = true,
     this.fontSize,
   });
   final bool isDark, comfortWidth;
   final bool showDirectory, showOutline;
+  final bool resumeOnStartup;
   final int? fontSize;
 
   ReaderPreferences copyWith({
@@ -175,6 +177,7 @@ class ReaderPreferences {
     bool? comfortWidth,
     bool? showDirectory,
     bool? showOutline,
+    bool? resumeOnStartup,
     int? fontSize,
     bool resetSize = false,
   }) => ReaderPreferences(
@@ -182,6 +185,7 @@ class ReaderPreferences {
     comfortWidth: comfortWidth ?? this.comfortWidth,
     showDirectory: showDirectory ?? this.showDirectory,
     showOutline: showOutline ?? this.showOutline,
+    resumeOnStartup: resumeOnStartup ?? this.resumeOnStartup,
     fontSize: resetSize ? null : (fontSize ?? this.fontSize)?.clamp(12, 22),
   );
 
@@ -190,6 +194,7 @@ class ReaderPreferences {
     comfortWidth: json['comfortWidth'] ?? true,
     showDirectory: json['showDirectory'] ?? true,
     showOutline: json['showOutline'] ?? true,
+    resumeOnStartup: json['resumeOnStartup'] ?? true,
     fontSize: (json['fontSize'] as int?)?.clamp(12, 22),
   );
   Json toJson() => {
@@ -197,6 +202,7 @@ class ReaderPreferences {
     'comfortWidth': comfortWidth,
     'showDirectory': showDirectory,
     'showOutline': showOutline,
+    'resumeOnStartup': resumeOnStartup,
     'fontSize': fontSize,
   };
 }
