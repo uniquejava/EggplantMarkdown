@@ -11,6 +11,7 @@ import 'package:eggplant_markdown/ui/widgets/find_bar.dart';
 import 'package:eggplant_markdown/ui/widgets/outline_panel.dart';
 import 'package:eggplant_markdown/ui/widgets/reader_controls.dart';
 import 'package:eggplant_markdown/ui/widgets/source_viewer_bar.dart';
+import 'package:eggplant_markdown/ui/widgets/windows_title_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,12 +28,13 @@ Future<ReaderController> mount(
   WidgetTester tester,
   Size size, {
   bool home = false,
+  bool resetPreferences = true,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  SharedPreferences.setMockInitialValues({});
+  if (resetPreferences) SharedPreferences.setMockInitialValues({});
   final store = await PersistenceStore.open();
   final workspace = MemoryWorkspace();
   final reader = ReaderController(
@@ -302,6 +304,122 @@ void main() {
   }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   testWidgets(
+    'Windows places caption buttons beside the toolbar and reports only the title as draggable',
+    (tester) async {
+      const channel = MethodChannel('com.eggplant.markdown/window');
+      final commands = <String>[];
+      late Map<String, int> bounds;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+        call,
+      ) async {
+        if (call.method == 'layout') {
+          bounds = Map<String, int>.from(call.arguments as Map);
+        } else {
+          commands.add(call.method);
+        }
+        return null;
+      });
+      final reader = await mount(tester, const Size(1240, 720), home: true);
+      final buttons = find.descendant(
+        of: find.byType(WindowsFrame),
+        matching: find.byType(IconButton),
+      );
+      expect(bounds, {
+        'dragLeft': 0,
+        'dragRight': 1102,
+        'height': 44,
+        'maximizeLeftInset': 92,
+        'maximizeRightInset': 46,
+      });
+      tester.view.devicePixelRatio = 1.25;
+      await tester.pumpAndSettle();
+      expect(bounds['maximizeLeftInset'], 115);
+      expect(bounds['maximizeRightInset'], 57);
+      tester.view.devicePixelRatio = 1.5;
+      await tester.pumpAndSettle();
+      expect(bounds, {
+        'dragLeft': 0,
+        'dragRight': 1033,
+        'height': 66,
+        'maximizeLeftInset': 138,
+        'maximizeRightInset': 69,
+      });
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpAndSettle();
+      for (final label in ['最小化', '最大化', '关闭窗口']) {
+        await tester.tap(find.bySemanticsLabel(label));
+        await tester.pumpAndSettle();
+      }
+      expect(commands, ['minimize', 'toggleMaximize', 'close']);
+
+      await tester.tap(find.text('打开文件夹'));
+      await tester.pumpAndSettle();
+      await reader.openDocument(chapter);
+      await tester.pumpAndSettle();
+      for (final width in [1240.0, 760.0, 600.0, 599.0, 360.0]) {
+        tester.view.physicalSize = Size(width, 510);
+        await tester.pumpAndSettle();
+        final drag = tester.getRect(find.byType(WindowDragArea));
+        final lastTool = button(width < 600 ? '阅读外观' : '切换大纲');
+        expect(drag.width, greaterThan(40));
+        expect(bounds['dragLeft'], drag.left.ceil());
+        expect(bounds['dragRight'], drag.right.ceil());
+        expect(
+          bounds['dragLeft'],
+          greaterThanOrEqualTo(tester.getTopRight(button('目录')).dx),
+        );
+        expect(
+          bounds['dragRight'],
+          lessThanOrEqualTo(tester.getTopLeft(button('文内查找')).dx),
+        );
+        expect(
+          tester.getTopRight(lastTool).dx,
+          lessThan(tester.getTopLeft(buttons.first).dx),
+        );
+        expect(
+          tester.getCenter(lastTool).dy,
+          tester.getCenter(buttons.first).dy,
+        );
+        expect(
+          tester.getTopLeft(find.byKey(const ValueKey('body'))).dy,
+          width < 600 ? 46 : 44,
+        );
+      }
+      await tester.tap(button('文内查找'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(button('关闭查找')).shortestSide,
+        greaterThanOrEqualTo(48),
+      );
+      await tester.tap(button('关闭查找'));
+      await tester.pumpAndSettle();
+      await tester.tap(button('目录'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.byType(DirectoryPanel)).dy,
+        greaterThanOrEqualTo(44),
+      );
+      await tester.tapAt(const Offset(355, 225));
+      await tester.pumpAndSettle();
+      await reader.openLink('starter/main.blood');
+      await tester.pumpAndSettle();
+      expect(
+        bounds['dragLeft'],
+        greaterThanOrEqualTo(tester.getTopRight(button('返回文章')).dx),
+      );
+      expect(
+        bounds['dragRight'],
+        lessThanOrEqualTo(tester.getTopLeft(button('复制全文')).dx),
+      );
+      expect(
+        tester.getTopRight(button('复制全文')).dx,
+        lessThan(tester.getTopLeft(buttons.first).dx),
+      );
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
     'Windows keeps the document below the toolbar across resize breakpoints',
     (tester) async {
       final reader = await mount(tester, const Size(1240, 720));
@@ -322,6 +440,64 @@ void main() {
       }
     },
     variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets('reopening a recent document keeps the directory closed', (
+    tester,
+  ) async {
+    await mount(tester, const Size(1240, 820));
+    await tester.tap(button('目录'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DirectoryPanel), findsNothing);
+    await tester.tap(button('首页'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('learn-blood'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ReaderScreen), findsOneWidget);
+    expect(find.byType(DirectoryPanel), findsNothing);
+    expect(find.byType(OutlinePanel), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets(
+    'a fresh reader restores sidebar choices, ignoring drawers and focus mode',
+    (tester) async {
+      const wide = Size(1240, 820);
+      final reader = await mount(tester, wide);
+      await tester.tap(button('切换大纲'));
+      await tester.pumpAndSettle();
+      expect(find.byType(OutlinePanel), findsNothing);
+
+      tester.view.physicalSize = const Size(820, 820);
+      await tester.pumpAndSettle();
+      await tester.tap(button('切换大纲'));
+      await tester.pumpAndSettle();
+      expect(find.byType(OutlinePanel), findsOneWidget);
+      await tester.tapAt(const Offset(40, 240));
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = wide;
+      await tester.pumpAndSettle();
+      expect(find.byType(OutlinePanel), findsNothing);
+
+      await tester.tap(button('专注模式'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DirectoryPanel), findsNothing);
+      reader.setFontSize(18);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await (await SharedPreferences.getInstance()).reload();
+      final restored = await mount(tester, wide, resetPreferences: false);
+      expect(restored.preferences.fontSize, 18);
+      expect(find.byType(DirectoryPanel), findsOneWidget);
+      expect(find.byType(OutlinePanel), findsNothing);
+      expect(tester.widget<ReaderButton>(button('切换大纲')).active, isFalse);
+
+      await tester.tap(button('切换大纲'));
+      await tester.pumpAndSettle();
+      expect(restored.store.preferences.showOutline, isTrue);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.windows,
+      TargetPlatform.macOS,
+    }),
   );
 
   testWidgets('desktop shortcuts and focus restore independent panels', (

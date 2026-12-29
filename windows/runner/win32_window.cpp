@@ -4,6 +4,7 @@
 #include <flutter_windows.h>
 
 #include "resource.h"
+#include "window_placement.h"
 
 namespace {
 
@@ -31,10 +32,51 @@ static int g_active_window_count = 0;
 
 using EnableNonClientDpiScaling = BOOL __stdcall(HWND hwnd);
 
-// Scale helper to convert logical scaler values to physical using passed in
-// scale factor
-int Scale(int source, double scale_factor) {
-  return static_cast<int>(source * scale_factor);
+constexpr wchar_t kSettingsKey[] = L"Software\\com.eggplant\\EggplantMarkdown";
+constexpr wchar_t kPlacementValue[] = L"WindowPlacementV1";
+
+bool ReadPlacement(SavedPlacement* saved) {
+  DWORD bytes = sizeof(*saved);
+  const auto status = RegGetValue(HKEY_CURRENT_USER, kSettingsKey,
+                                  kPlacementValue, RRF_RT_REG_BINARY, nullptr,
+                                  saved, &bytes);
+  return status == ERROR_SUCCESS && bytes == sizeof(*saved) &&
+         !IsRectEmpty(&saved->normal) && !IsRectEmpty(&saved->work) &&
+         saved->dpi >= 96 && saved->dpi <= 480;
+}
+
+void SavePlacement(HWND hwnd, bool maximized) {
+  const HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+  MONITORINFO info{};
+  info.cbSize = sizeof(info);
+  if (!GetMonitorInfo(monitor, &info)) return;
+
+  SavedPlacement saved{};
+  saved.work = info.rcWork;
+  saved.dpi = FlutterDesktopGetDpiForMonitor(monitor);
+  saved.maximized = maximized;
+  if (IsZoomed(hwnd) || IsIconic(hwnd)) {
+    WINDOWPLACEMENT placement{};
+    placement.length = sizeof(placement);
+    if (!GetWindowPlacement(hwnd, &placement)) return;
+    // Normal placement uses workspace coordinates. CreateWindow needs screen
+    // coordinates, including the offset of a top or left taskbar.
+    saved.normal = placement.rcNormalPosition;
+    OffsetRect(&saved.normal, info.rcWork.left - info.rcMonitor.left,
+               info.rcWork.top - info.rcMonitor.top);
+  } else if (!GetWindowRect(hwnd, &saved.normal)) {
+    return;
+  }
+  if (IsRectEmpty(&saved.normal)) return;
+  RegSetKeyValue(HKEY_CURRENT_USER, kSettingsKey, kPlacementValue, REG_BINARY,
+                 &saved, sizeof(saved));
+}
+
+bool IsInWorkArea(POINT point) {
+  const HMONITOR monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONULL);
+  MONITORINFO info{};
+  info.cbSize = sizeof(info);
+  return monitor && GetMonitorInfo(monitor, &info) && PtInRect(&info.rcWork, point);
 }
 
 // Dynamically loads the |EnableNonClientDpiScaling| from the User32 module.
@@ -120,37 +162,51 @@ Win32Window::~Win32Window() {
   Destroy();
 }
 
-bool Win32Window::Create(const std::wstring& title,
-                         const Point& origin,
-                         const Size& size) {
+bool Win32Window::Create(const std::wstring& title) {
   Destroy();
 
   const wchar_t* window_class =
       WindowClassRegistrar::GetInstance()->GetWindowClass();
 
-  const POINT target_point = {static_cast<LONG>(origin.x),
-                              static_cast<LONG>(origin.y)};
-  HMONITOR monitor = MonitorFromPoint(target_point, MONITOR_DEFAULTTONEAREST);
-  UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
-  double scale_factor = dpi / 96.0;
+  SavedPlacement saved{};
+  const bool restore = ReadPlacement(&saved);
+  HMONITOR monitor;
+  if (restore) {
+    monitor = MonitorFromRect(&saved.normal, MONITOR_DEFAULTTONEAREST);
+  } else {
+    POINT cursor{};
+    GetCursorPos(&cursor);
+    monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTOPRIMARY);
+  }
+  MONITORINFO info{};
+  info.cbSize = sizeof(info);
+  if (!GetMonitorInfo(monitor, &info)) {
+    return false;
+  }
+  const UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+  const RECT bounds =
+      restore ? RestoreWindowBounds(saved, info.rcWork, dpi, IsInWorkArea)
+              : InitialWindowBounds(info.rcWork, dpi);
 
   HWND window = CreateWindow(
       window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
-      Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
-      Scale(size.width, scale_factor), Scale(size.height, scale_factor),
-      nullptr, nullptr, GetModuleHandle(nullptr), this);
+      bounds.left, bounds.top, bounds.right - bounds.left,
+      bounds.bottom - bounds.top, nullptr, nullptr, GetModuleHandle(nullptr),
+      this);
 
   if (!window) {
     return false;
   }
 
   UpdateTheme(window);
+  start_maximized_ = restore && saved.maximized;
 
   return OnCreate();
 }
 
 bool Win32Window::Show() {
-  return ShowWindow(window_handle_, SW_SHOWNORMAL);
+  return ShowWindow(window_handle_,
+                    start_maximized_ ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL);
 }
 
 // static
@@ -179,7 +235,14 @@ Win32Window::MessageHandler(HWND hwnd,
                             WPARAM const wparam,
                             LPARAM const lparam) noexcept {
   switch (message) {
+    case WM_EXITSIZEMOVE:
+      SavePlacement(hwnd, maximized_);
+      break;
+    case WM_ENDSESSION:
+      if (wparam) SavePlacement(hwnd, maximized_);
+      break;
     case WM_DESTROY:
+      SavePlacement(hwnd, maximized_);
       window_handle_ = nullptr;
       Destroy();
       if (quit_on_close_) {
@@ -198,6 +261,12 @@ Win32Window::MessageHandler(HWND hwnd,
       return 0;
     }
     case WM_SIZE: {
+      // A minimized window should reopen in its previous usable state.
+      if (wparam != SIZE_MINIMIZED &&
+          maximized_ != (wparam == SIZE_MAXIMIZED)) {
+        maximized_ = wparam == SIZE_MAXIMIZED;
+        OnMaximizedChanged(maximized_);
+      }
       RECT rect = GetClientArea();
       if (child_content_ != nullptr) {
         // Size and position the child window.

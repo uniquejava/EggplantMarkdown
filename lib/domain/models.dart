@@ -162,30 +162,41 @@ class ReaderPreferences {
   const ReaderPreferences({
     this.isDark = true,
     this.comfortWidth = true,
+    this.showDirectory = true,
+    this.showOutline = true,
     this.fontSize,
   });
   final bool isDark, comfortWidth;
+  final bool showDirectory, showOutline;
   final int? fontSize;
 
   ReaderPreferences copyWith({
     bool? isDark,
     bool? comfortWidth,
+    bool? showDirectory,
+    bool? showOutline,
     int? fontSize,
     bool resetSize = false,
   }) => ReaderPreferences(
     isDark: isDark ?? this.isDark,
     comfortWidth: comfortWidth ?? this.comfortWidth,
+    showDirectory: showDirectory ?? this.showDirectory,
+    showOutline: showOutline ?? this.showOutline,
     fontSize: resetSize ? null : (fontSize ?? this.fontSize)?.clamp(12, 22),
   );
 
   factory ReaderPreferences.fromJson(Json json) => ReaderPreferences(
     isDark: json['isDark'] ?? true,
     comfortWidth: json['comfortWidth'] ?? true,
+    showDirectory: json['showDirectory'] ?? true,
+    showOutline: json['showOutline'] ?? true,
     fontSize: (json['fontSize'] as int?)?.clamp(12, 22),
   );
   Json toJson() => {
     'isDark': isDark,
     'comfortWidth': comfortWidth,
+    'showDirectory': showDirectory,
+    'showOutline': showOutline,
     'fontSize': fontSize,
   };
 }

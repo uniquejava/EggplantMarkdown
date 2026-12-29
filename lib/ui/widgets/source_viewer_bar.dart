@@ -8,6 +8,7 @@ import '../../domain/link_resolver.dart';
 import '../../state/reader_controller.dart';
 import '../theme/reader_theme.dart';
 import 'reader_controls.dart';
+import 'windows_title_bar.dart';
 
 class SourceViewerBar extends StatefulWidget {
   const SourceViewerBar({super.key, required this.controller});
@@ -40,17 +41,18 @@ class _SourceViewerBarState extends State<SourceViewerBar> {
   Widget build(BuildContext context) {
     final c = context.readerColors;
     final reader = widget.controller;
+    final path = Text(
+      reader.relPath,
+      style: ReaderTypography.mono(c.textPrimary, size: 13),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
     return Row(
       children: [
         ReaderButton(LucideIcons.arrowLeft, '返回文章', reader.back),
         const SizedBox(width: 6),
         Expanded(
-          child: Text(
-            reader.relPath,
-            style: ReaderTypography.mono(c.textPrimary, size: 13),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+          child: ReaderMetrics.windows ? WindowDragArea(child: path) : path,
         ),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),

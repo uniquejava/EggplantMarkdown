@@ -8,6 +8,7 @@ import 'state/reader_controller.dart';
 import 'ui/screens/home_screen.dart';
 import 'ui/screens/reader_screen.dart';
 import 'ui/theme/reader_theme.dart';
+import 'ui/widgets/windows_title_bar.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -79,7 +80,11 @@ class _EggplantMarkdownState extends State<EggplantMarkdown>
         theme: ReaderTheme.lightMaterialTheme(),
         darkTheme: ReaderTheme.darkMaterialTheme(),
         themeMode: mode,
-        builder: (context, child) => ShadAppBuilder(child: child),
+        builder: (context, child) => ShadAppBuilder(
+          child: ReaderMetrics.windows
+              ? WindowsFrame(home: _home, child: child!)
+              : child,
+        ),
         home: _home
             ? HomeScreen(controller: reader)
             : ReaderScreen(

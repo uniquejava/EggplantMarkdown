@@ -163,6 +163,21 @@ void main() {
     expect(reader.isSource, isFalse);
   });
 
+  test(
+    'saved preferences from before sidebar support keep both panels open',
+    () {
+      final previous = ReaderPreferences.fromJson({
+        'isDark': false,
+        'comfortWidth': false,
+        'fontSize': 18,
+      });
+      expect(previous.showDirectory, isTrue);
+      expect(previous.showOutline, isTrue);
+      expect(previous.isDark, isFalse);
+      expect(previous.fontSize, 18);
+    },
+  );
+
   test('preference defaults, bounds, and round trip', () async {
     expect(store.preferences.isDark, isTrue);
     expect(store.preferences.comfortWidth, isTrue);
@@ -172,12 +187,18 @@ void main() {
     reader.setFontSize(-8);
     expect(reader.preferences.fontSize, 12);
     await store.savePreferences(
-      reader.preferences.copyWith(isDark: false, comfortWidth: false),
+      reader.preferences.copyWith(
+        isDark: false,
+        comfortWidth: false,
+        showDirectory: false,
+      ),
     );
     final saved = (await PersistenceStore.open()).preferences;
     expect(saved.toJson(), {
       'isDark': false,
       'comfortWidth': false,
+      'showDirectory': false,
+      'showOutline': true,
       'fontSize': 12,
     });
     reader.resetSize();

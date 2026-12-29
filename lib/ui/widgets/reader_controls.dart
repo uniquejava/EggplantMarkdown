@@ -10,11 +10,15 @@ extension ReaderLayout on BuildContext {
   bool get wide => MediaQuery.sizeOf(this).width >= 1024;
   bool get touch => phone || Theme.of(this).platform == TargetPlatform.android;
   bool get mac => Theme.of(this).platform == TargetPlatform.macOS;
-  double get titleBarHeight => phone
-      ? 48
-      : wide
-      ? 44
-      : 46;
+  double get titleBarHeight {
+    if (ReaderMetrics.windows) return ReaderMetrics.windowsTitleHeight;
+    if (phone) return 48;
+    return wide ? 44 : 46;
+  }
+
+  double get captionWidth => ReaderMetrics.windows
+      ? ReaderMetrics.captionWidth(MediaQuery.sizeOf(this).width)
+      : 0;
 }
 
 TextStyle uiText(
@@ -29,6 +33,14 @@ TextStyle uiText(
   height: height,
   fontFamilyFallback: ReaderTypography.uiFontFallback,
 );
+
+/// Distinguishes the title row from controls in drawers, dialogs and search.
+class ReaderToolbar extends InheritedWidget {
+  const ReaderToolbar({super.key, required super.child});
+
+  @override
+  bool updateShouldNotify(ReaderToolbar oldWidget) => false;
+}
 
 class ReaderButton extends StatelessWidget {
   const ReaderButton(
@@ -46,15 +58,24 @@ class ReaderButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.readerColors;
+    final inToolbar =
+        context.dependOnInheritedWidgetOfExactType<ReaderToolbar>() != null;
+    final compact = inToolbar && ReaderMetrics.windows && context.phone;
+    final touch = context.touch && !compact;
+    final size = touch
+        ? ReaderMetrics.touchToolSize
+        : ReaderMetrics.desktopToolSize;
     final button = Semantics(
       label: label,
       child: ShadIconButton.ghost(
         enabled: onPressed != null,
         onPressed: onPressed,
         icon: Icon(icon),
-        iconSize: context.touch ? 19 : 16,
-        width: context.touch ? 48 : 32,
-        height: context.touch ? 48 : 32,
+        iconSize: touch
+            ? ReaderMetrics.touchIconSize
+            : ReaderMetrics.desktopIconSize,
+        width: compact ? ReaderMetrics.compactToolWidth : size,
+        height: size,
         padding: EdgeInsets.zero,
         foregroundColor: active ? c.accent : c.textSecondary,
         backgroundColor: active ? c.selectedBg : c.hoverBg.withValues(alpha: 0),
@@ -63,13 +84,30 @@ class ReaderButton extends StatelessWidget {
         pressedBackgroundColor: c.selectedBg,
       ),
     );
-    return context.touch
-        ? button
-        : ShadTooltip(
-            waitDuration: const Duration(milliseconds: 500),
-            builder: (_) => Text(label, style: uiText(c.textPrimary, size: 12)),
-            child: button,
-          );
+    if (touch) return button;
+    const delay = Duration(milliseconds: 500);
+    final style = uiText(c.textPrimary, size: ReaderMetrics.tooltipFontSize);
+    if (!inToolbar) {
+      return ShadTooltip(
+        waitDuration: delay,
+        builder: (_) => Text(label, style: style),
+        child: button,
+      );
+    }
+    // ShadTooltip's delayed callback can outlive a toolbar button when
+    // resizing the window or leaving the reader right after a sidebar toggle.
+    return Tooltip(
+      message: label,
+      excludeFromSemantics: true,
+      waitDuration: delay,
+      textStyle: style,
+      decoration: BoxDecoration(
+        color: c.surfaceElevated,
+        border: Border.all(color: c.border),
+        borderRadius: BorderRadius.circular(ReaderRadii.control),
+      ),
+      child: button,
+    );
   }
 }
 

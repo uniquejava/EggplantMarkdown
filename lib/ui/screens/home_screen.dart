@@ -23,10 +23,12 @@ class HomeScreen extends StatelessWidget {
           body: SafeArea(
             child: Stack(
               children: [
-                CustomScrollView(
-                  slivers: [
-                    SliverFillRemaining(
-                      hasScrollBody: false,
+                LayoutBuilder(
+                  builder: (_, viewport) => SingleChildScrollView(
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: viewport.maxHeight,
+                      ),
                       child: Center(
                         child: Container(
                           constraints: const BoxConstraints(maxWidth: 608),
@@ -166,7 +168,7 @@ class HomeScreen extends StatelessWidget {
                         ),
                       ),
                     ),
-                  ],
+                  ),
                 ),
                 if (controller.busy)
                   LinearProgressIndicator(

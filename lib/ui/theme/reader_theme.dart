@@ -61,6 +61,10 @@ class ReaderColors extends ThemeExtension<ReaderColors> {
   final Color searchMatchActive;
   final Color backdrop;
 
+  static const windowCloseHover = Color(0xFFC42B1C);
+  static const windowClosePressed = Color(0xFFC50F1F);
+  static const windowCloseForeground = Colors.white;
+
   static const ReaderColors dark = ReaderColors(
     readerBg: Color(0xFF1D1D26),
     canvasBg: Color(0xFF16161E),
@@ -211,6 +215,19 @@ abstract final class ReaderRadii {
 
 abstract final class ReaderMetrics {
   static bool get windows => defaultTargetPlatform == TargetPlatform.windows;
+
+  static const windowsTitleHeight = 44.0;
+  static const captionIconSize = 10.0;
+  static const captionGap = 10.0;
+  static const captionDividerInset = 13.0;
+  static const compactToolWidth = 28.0;
+  static const desktopToolSize = 32.0;
+  static const touchToolSize = 48.0;
+  static const desktopIconSize = 16.0;
+  static const touchIconSize = 19.0;
+  static const tooltipFontSize = 12.0;
+  static double captionButtonWidth(double width) => width < 600 ? 36 : 46;
+  static double captionWidth(double width) => 3 * captionButtonWidth(width);
 
   static double get workspaceBadgeWidth => windows ? 168 : 128;
 

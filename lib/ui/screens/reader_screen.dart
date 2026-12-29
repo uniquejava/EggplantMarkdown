@@ -14,6 +14,7 @@ import '../widgets/outline_panel.dart';
 import '../widgets/reader_controls.dart';
 import '../widgets/reader_webview.dart';
 import '../widgets/source_viewer_bar.dart';
+import '../widgets/windows_title_bar.dart';
 
 class ReaderScreen extends StatefulWidget {
   const ReaderScreen({
@@ -33,7 +34,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
   final _scaffold = GlobalKey<ScaffoldState>();
   final _popover = ShadPopoverController();
   final _findFocus = FocusNode();
-  bool _left = true, _right = true, _focus = false;
+  bool _focus = false;
+  bool get _directoryVisible => !_focus && reader.preferences.showDirectory;
+  bool get _outlineVisible => !_focus && reader.preferences.showOutline;
 
   static const _nativeKeys = MethodChannel('com.eggplant.markdown/shortcuts');
 
@@ -94,13 +97,20 @@ class _ReaderScreenState extends State<ReaderScreen> {
     }
   }
 
+  void _setSidebars({bool? directory, bool? outline}) {
+    if (_focus) setState(() => _focus = false);
+    reader.setPreferences(
+      reader.preferences.copyWith(
+        showDirectory: directory,
+        showOutline: outline,
+      ),
+    );
+  }
+
   void _directory() {
     if (!reader.workspace!.isFolder || reader.isSource) return;
     if (context.wide) {
-      setState(() {
-        _left = _focus || !_left;
-        _focus = false;
-      });
+      _setSidebars(directory: !_directoryVisible);
     } else {
       _scaffold.currentState?.openDrawer();
     }
@@ -110,10 +120,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (context.phone) {
       _sheet(outline: true);
     } else if (context.wide) {
-      setState(() {
-        _right = _focus || !_right;
-        _focus = false;
-      });
+      _setSidebars(outline: !_outlineVisible);
     } else {
       _scaffold.currentState?.openEndDrawer();
     }
@@ -232,6 +239,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final wide = context.wide;
     final workspace = reader.workspace!;
     final history = reader.history;
+    final title = _titleContent(c, folder, phone, workspace.name);
     return Row(
       children: [
         if (folder)
@@ -239,7 +247,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
             LucideIcons.panelLeft,
             '目录',
             _directory,
-            active: wide && _left && !_focus,
+            active: wide && _directoryVisible,
           ),
         if (!phone || !folder)
           ReaderButton(LucideIcons.house, '首页', reader.home),
@@ -256,13 +264,22 @@ class _ReaderScreenState extends State<ReaderScreen> {
             history.canGoForward ? reader.forward : null,
           ),
         Expanded(
-          child: phone
+          child: ReaderMetrics.windows
+              ? WindowDragArea(
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      left: wide ? context.captionWidth : 0,
+                    ),
+                    child: title,
+                  ),
+                )
+              : phone
               ? GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: _outline,
-                  child: _titleContent(c, folder, phone, workspace.name),
+                  child: title,
                 )
-              : _titleContent(c, folder, phone, workspace.name),
+              : title,
         ),
         if (reader.isGitHub && !folder)
           ReaderButton(
@@ -290,7 +307,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
             LucideIcons.panelRight,
             '切换大纲',
             _outline,
-            active: wide && _right && !_focus,
+            active: wide && _outlineVisible,
           ),
       ],
     );
@@ -357,7 +374,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
       !reader.isSource &&
       !reader.find.isOpen;
 
-  double get _chromeHeight => context.touch ? 48 : context.titleBarHeight;
+  double get _chromeHeight =>
+      context.touch && !ReaderMetrics.windows ? 48 : context.titleBarHeight;
 
   Widget _chrome(bool folder) {
     final c = context.readerColors;
@@ -372,7 +390,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
             ? Duration.zero
             : const Duration(milliseconds: 180),
         child: SizedBox(
-          height: context.touch ? 48 : height,
+          height: _chromeHeight,
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -393,12 +411,25 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       : context.phone
                       ? 0
                       : 8,
-                  right: context.phone ? 0 : 8,
+                  right: ReaderMetrics.windows
+                      ? context.captionWidth + ReaderMetrics.captionGap
+                      : context.phone
+                      ? 0
+                      : 8,
                 ),
-                child: reader.isSource
-                    ? SourceViewerBar(controller: reader)
-                    : _toolbar(folder),
+                child: ReaderToolbar(
+                  child: reader.isSource
+                      ? SourceViewerBar(controller: reader)
+                      : _toolbar(folder),
+                ),
               ),
+              if (ReaderMetrics.windows)
+                Positioned(
+                  right: context.captionWidth,
+                  top: ReaderMetrics.captionDividerInset,
+                  bottom: ReaderMetrics.captionDividerInset,
+                  child: VerticalDivider(width: 1, color: c.border),
+                ),
             ],
           ),
         ),
@@ -465,6 +496,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                         )
                       : null,
                   body: SafeArea(
+                    top: !ReaderMetrics.windows,
                     child: Stack(
                       children: [
                         Column(
@@ -503,7 +535,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                               key: const ValueKey('readingArea'),
                               child: Row(
                                 children: [
-                                  if (wide && folder && _left && !_focus) ...[
+                                  if (wide && folder && _directoryVisible) ...[
                                     SizedBox(
                                       width: panels.directory,
                                       child: DirectoryPanel(
@@ -532,8 +564,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                                   ),
                                   if (wide &&
                                       !reader.isSource &&
-                                      _right &&
-                                      !_focus) ...[
+                                      _outlineVisible) ...[
                                     VerticalDivider(
                                       width: 1,
                                       thickness: 1,
