@@ -41,19 +41,25 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate, NSMenuDelegate {
     return false
   }
 
+  private func finishHidingMainWindow(_ window: NSWindow) {
+    window.orderOut(nil)
+    NSApp.setActivationPolicy(.accessory)
+  }
+
   private func hideMainWindow(_ window: NSWindow) {
     if window.styleMask.contains(.fullScreen) {
       hideAfterExitingFullScreen = true
       window.toggleFullScreen(nil)
     } else {
-      window.orderOut(nil)
+      finishHidingMainWindow(window)
     }
   }
 
   func windowDidExitFullScreen(_ notification: Notification) {
     guard hideAfterExitingFullScreen else { return }
     hideAfterExitingFullScreen = false
-    (notification.object as? NSWindow)?.orderOut(nil)
+    guard let window = (notification.object as? NSWindow) ?? mainFlutterWindow else { return }
+    finishHidingMainWindow(window)
   }
 
   func windowDidFailToExitFullScreen(_ window: NSWindow) {
@@ -63,12 +69,26 @@ class AppDelegate: FlutterAppDelegate, NSWindowDelegate, NSMenuDelegate {
   private func showMainWindow() {
     hideAfterExitingFullScreen = false
     guard let window = mainFlutterWindow else { return }
+    let restoredRegularPolicy = NSApp.activationPolicy() != .regular
+    if restoredRegularPolicy {
+      NSApp.setActivationPolicy(.regular)
+    }
     NSApp.unhide(nil)
     if window.isMiniaturized {
       window.deminiaturize(nil)
     }
     window.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
+    if restoredRegularPolicy {
+      DispatchQueue.main.async { [weak self, weak window] in
+        guard let self = self, let window = window,
+              !self.hideAfterExitingFullScreen,
+              NSApp.activationPolicy() == .regular,
+              window.isVisible else { return }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+      }
+    }
   }
 
   private var visibleMainWindow: NSWindow? {
