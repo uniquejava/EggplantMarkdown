@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../domain/models.dart';
+import '../../services/window_chrome.dart';
 import '../../state/reader_controller.dart';
 import '../theme/reader_theme.dart';
 import '../widgets/github_panel.dart';
@@ -195,6 +198,26 @@ class HomeScreen extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (context.mac)
+                  Positioned(
+                    top: 0,
+                    left: 76,
+                    right: 0,
+                    height: context.titleBarHeight,
+                    child: GestureDetector(
+                      key: const ValueKey('homeTitleBar'),
+                      behavior: HitTestBehavior.translucent,
+                      onDoubleTap: () =>
+                          unawaited(WindowChrome.titleBarDoubleClick()),
+                    ),
+                  ),
+                if (context.mac)
+                  Positioned(
+                    top: 0,
+                    right: 8,
+                    height: context.titleBarHeight,
+                    child: const Center(child: PinWindowButton()),
+                  ),
                 if (controller.busy)
                   LinearProgressIndicator(
                     color: c.accent,

@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
+import '../../services/window_chrome.dart';
 import '../../state/reader_controller.dart';
 import '../theme/reader_theme.dart';
 import '../widgets/appearance_panel.dart';
@@ -79,6 +81,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
       reader.closeFind();
     } else if (reader.isSource) {
       reader.back();
+    } else if (_outlineVisible && context.wide && !ReaderMetrics.windows) {
+      _setSidebars(outline: false);
     } else if (_focus) {
       setState(() => _focus = false);
     } else {
@@ -202,6 +206,10 @@ class _ReaderScreenState extends State<ReaderScreen> {
     );
   }
 
+  void _doubleClickTitleBar() {
+    unawaited(WindowChrome.titleBarDoubleClick());
+  }
+
   Widget _toolbar(bool folder, double availableWidth) {
     final c = context.readerColors;
     final phone = context.phone;
@@ -274,6 +282,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   onTap: _outline,
                   child: title,
                 )
+              : context.mac
+              ? GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onDoubleTap: _doubleClickTitleBar,
+                  child: title,
+                )
               : title,
         ),
         if (showRepository)
@@ -291,6 +305,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
           active: reader.find.isOpen,
         ),
         _appearance(showAbout: aboutInSettings),
+        if (context.mac) const PinWindowButton(),
         if (wide)
           ReaderButton(
             _focus ? LucideIcons.minimize2 : LucideIcons.maximize2,
@@ -340,11 +355,15 @@ class _ReaderScreenState extends State<ReaderScreen> {
             children: [
               Align(
                 alignment: Alignment.topCenter,
-                child: Container(
-                  height: height,
-                  decoration: BoxDecoration(
-                    color: c.toolbarBg,
-                    border: Border(bottom: BorderSide(color: c.border)),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onDoubleTap: context.mac ? _doubleClickTitleBar : null,
+                  child: Container(
+                    height: height,
+                    decoration: BoxDecoration(
+                      color: c.toolbarBg,
+                      border: Border(bottom: BorderSide(color: c.border)),
+                    ),
                   ),
                 ),
               ),
@@ -379,6 +398,40 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _floatingOutline(ReaderColors c) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      decoration: BoxDecoration(
+        color: c.surfaceElevated,
+        borderRadius: BorderRadius.circular(ReaderRadii.card),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: dark ? 0.34 : 0.08),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+          BoxShadow(
+            color: Colors.black.withValues(alpha: dark ? 0.16 : 0.03),
+            blurRadius: 3,
+            offset: const Offset(0, 1),
+          ),
+        ],
+      ),
+      foregroundDecoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(ReaderRadii.card),
+        border: Border.all(color: c.border, width: 1),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(ReaderRadii.card),
+        child: OutlinePanel(
+          controller: reader,
+          onClose: () => _setSidebars(outline: false),
+          background: c.surfaceElevated,
         ),
       ),
     );
@@ -438,6 +491,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
                               controller: reader,
                               close: () =>
                                   _scaffold.currentState?.closeEndDrawer(),
+                              onClose: () =>
+                                  _scaffold.currentState?.closeEndDrawer(),
+                              alignCloseToTitleBar: true,
                             ),
                           ),
                         )
@@ -480,48 +536,74 @@ class _ReaderScreenState extends State<ReaderScreen> {
                               ),
                             Expanded(
                               key: const ValueKey('readingArea'),
-                              child: Row(
+                              child: Stack(
                                 children: [
-                                  if (wide && folder && _directoryVisible) ...[
-                                    SizedBox(
-                                      width: panels.directory,
-                                      child: DirectoryPanel(
-                                        key: ValueKey(
-                                          reader.workspace!.location,
+                                  Row(
+                                    children: [
+                                      if (wide &&
+                                          folder &&
+                                          _directoryVisible) ...[
+                                        SizedBox(
+                                          width: panels.directory,
+                                          child: DirectoryPanel(
+                                            key: ValueKey(
+                                              reader.workspace!.location,
+                                            ),
+                                            controller: reader,
+                                            onGitHub: () => showGitHubPanel(
+                                              context,
+                                              reader,
+                                            ),
+                                          ),
                                         ),
-                                        controller: reader,
-                                        onGitHub: () =>
-                                            showGitHubPanel(context, reader),
+                                        VerticalDivider(
+                                          width: 1,
+                                          thickness: 1,
+                                          color: c.border,
+                                        ),
+                                      ],
+                                      Expanded(
+                                        key: const ValueKey('body'),
+                                        child:
+                                            widget.webViewBuilder?.call(
+                                              context,
+                                            ) ??
+                                            ReaderWebView(
+                                              controller: reader,
+                                              topInset: overlay
+                                                  ? _chromeHeight
+                                                  : 0,
+                                            ),
                                       ),
-                                    ),
-                                    VerticalDivider(
-                                      width: 1,
-                                      thickness: 1,
-                                      color: c.border,
-                                    ),
-                                  ],
-                                  Expanded(
-                                    key: const ValueKey('body'),
-                                    child:
-                                        widget.webViewBuilder?.call(context) ??
-                                        ReaderWebView(
-                                          controller: reader,
-                                          topInset: overlay ? _chromeHeight : 0,
+                                      if (wide &&
+                                          !reader.isSource &&
+                                          _outlineVisible &&
+                                          ReaderMetrics.windows) ...[
+                                        VerticalDivider(
+                                          width: 1,
+                                          thickness: 1,
+                                          color: c.border,
                                         ),
+                                        SizedBox(
+                                          width: panels.outline,
+                                          child: OutlinePanel(
+                                            controller: reader,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
                                   ),
                                   if (wide &&
                                       !reader.isSource &&
-                                      _outlineVisible) ...[
-                                    VerticalDivider(
-                                      width: 1,
-                                      thickness: 1,
-                                      color: c.border,
-                                    ),
-                                    SizedBox(
+                                      _outlineVisible &&
+                                      !ReaderMetrics.windows)
+                                    Positioned(
+                                      top: 10,
+                                      right: 10,
+                                      bottom: 10,
                                       width: panels.outline,
-                                      child: OutlinePanel(controller: reader),
+                                      child: _floatingOutline(c),
                                     ),
-                                  ],
                                 ],
                               ),
                             ),

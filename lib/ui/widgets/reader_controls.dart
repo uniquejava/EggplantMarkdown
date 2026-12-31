@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
+import '../../services/window_chrome.dart';
 import '../../state/reader_controller.dart';
 import '../theme/reader_theme.dart';
 
@@ -92,15 +95,8 @@ class ReaderButton extends StatelessWidget {
     }
     const delay = Duration(milliseconds: 500);
     final style = uiText(c.textPrimary, size: ReaderMetrics.tooltipFontSize);
-    if (!inToolbar) {
-      return ShadTooltip(
-        waitDuration: delay,
-        builder: (_) => Text(label, style: style),
-        child: button,
-      );
-    }
-    // ShadTooltip's delayed callback can outlive a toolbar button when
-    // resizing the window or leaving the reader right after a sidebar toggle.
+    // ShadTooltip's delayed hover callback can outlive buttons that unmount
+    // right after activation (e.g. closing an outline overlay or drawer).
     return Tooltip(
       message: label,
       excludeFromSemantics: true,
@@ -112,6 +108,23 @@ class ReaderButton extends StatelessWidget {
         borderRadius: BorderRadius.circular(ReaderRadii.control),
       ),
       child: button,
+    );
+  }
+}
+
+class PinWindowButton extends StatelessWidget {
+  const PinWindowButton({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: WindowChrome.alwaysOnTop,
+      builder: (_, pinned, _) => ReaderButton(
+        LucideIcons.pin,
+        pinned ? '取消置顶' : '置顶窗口',
+        () => unawaited(WindowChrome.toggleAlwaysOnTop()),
+        active: pinned,
+      ),
     );
   }
 }

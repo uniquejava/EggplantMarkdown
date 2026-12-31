@@ -1,6 +1,7 @@
 import 'package:eggplant_markdown/domain/models.dart';
 import 'package:eggplant_markdown/main.dart';
 import 'package:eggplant_markdown/services/persistence_store.dart';
+import 'package:eggplant_markdown/services/window_chrome.dart';
 import 'package:eggplant_markdown/state/reader_controller.dart';
 import 'package:eggplant_markdown/ui/screens/home_screen.dart';
 import 'package:eggplant_markdown/ui/screens/reader_screen.dart';
@@ -212,11 +213,28 @@ void main() {
         expect(find.text('没有匹配的文档'), findsOneWidget);
         await tester.tap(button('清除筛选'));
         await tester.pumpAndSettle();
+        final bodyRectBeforeOutline = tester.getRect(
+          find.byKey(const ValueKey('body')),
+        );
         if (!wide) {
           await tester.tapAt(Offset(size.width - 5, 200));
           await tester.pumpAndSettle();
           await tester.tap(button(phone ? '本文大纲' : '切换大纲'));
           await tester.pumpAndSettle();
+        } else {
+          await tester.tap(button('切换大纲'));
+          await tester.pumpAndSettle();
+          expect(find.byType(OutlinePanel), findsNothing);
+          expect(
+            tester.getRect(find.byKey(const ValueKey('body'))),
+            bodyRectBeforeOutline,
+          );
+          await tester.tap(button('切换大纲'));
+          await tester.pumpAndSettle();
+          expect(
+            tester.getRect(find.byKey(const ValueKey('body'))),
+            bodyRectBeforeOutline,
+          );
         }
         expect(find.byType(OutlinePanel), findsOneWidget);
         await tester.tap(find.text('完整示例'));
@@ -622,6 +640,16 @@ void main() {
 
     await command(LogicalKeyboardKey.backslash);
     expect(find.byType(DirectoryPanel), findsNothing);
+    expect(find.byType(OutlinePanel), findsOneWidget);
+    final bodyBefore = tester.getRect(find.byKey(const ValueKey('body')));
+    await tester.tap(button('切换大纲'));
+    await tester.pumpAndSettle();
+    expect(find.byType(OutlinePanel), findsNothing);
+    expect(tester.getRect(find.byKey(const ValueKey('body'))), bodyBefore);
+    await tester.tap(button('切换大纲'));
+    await tester.pumpAndSettle();
+    expect(find.byType(OutlinePanel), findsOneWidget);
+    expect(tester.getRect(find.byKey(const ValueKey('body'))), bodyBefore);
     // Clicking the title bar on desktop must not toggle the right outline panel.
     expect(find.text(reader.workspace!.name), findsNothing);
     await tester.tap(
@@ -639,6 +667,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(DirectoryPanel), findsNothing);
     expect(find.byType(OutlinePanel), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(OutlinePanel), findsNothing);
     await command(LogicalKeyboardKey.bracketLeft);
     expect(reader.relPath, 'README.md');
     await command(LogicalKeyboardKey.bracketRight);
@@ -653,4 +684,145 @@ void main() {
     await tester.pumpAndSettle();
     expect(reader.find.isOpen, isFalse);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
+  testWidgets(
+    'macOS title bar double-click zooms and appearance syncs native chrome',
+    (tester) async {
+      final calls = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(WindowChrome.channel, (call) async {
+            calls.add(call);
+            return null;
+          });
+      addTearDown(() {
+        WindowChrome.alwaysOnTop.value = false;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(WindowChrome.channel, null);
+      });
+
+      final reader = await mount(tester, const Size(1240, 820));
+      List<MethodCall> syncCalls() =>
+          calls.where((c) => c.method == 'syncAppearance').toList();
+      List<bool> pinCalls() => calls
+          .where((c) => c.method == 'setAlwaysOnTop')
+          .map((c) => c.arguments as bool)
+          .toList();
+      int doubleClicks() =>
+          calls.where((c) => c.method == 'titleBarDoubleClick').length;
+
+      expect(syncCalls(), isNotEmpty);
+      expect(syncCalls().last.arguments, {
+        'isDark': true,
+        'canvasColor': ReaderColors.dark.canvasBg.toARGB32(),
+        'readerColor': ReaderColors.dark.readerBg.toARGB32(),
+      });
+
+      // Single click on title bar must not zoom or toggle the outline panel.
+      final titleText = find.descendant(
+        of: find.byType(ReaderToolbar),
+        matching: find.text(reader.title),
+      );
+      await tester.tap(titleText);
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(doubleClicks(), 0);
+      expect(find.byType(OutlinePanel), findsOneWidget);
+
+      // Double-clicking the title bar invokes native titleBarDoubleClick.
+      final titlePos = tester.getCenter(titleText);
+      await tester.tapAt(titlePos);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tapAt(titlePos);
+      await tester.pumpAndSettle();
+      expect(doubleClicks(), 1);
+      expect(find.byType(OutlinePanel), findsOneWidget);
+
+      // Double-clicking a toolbar button (enabled or disabled) must not zoom.
+      for (final label in ['切换大纲', '前进']) {
+        final pos = tester.getCenter(button(label));
+        await tester.tapAt(pos);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.tapAt(pos);
+        await tester.pumpAndSettle();
+      }
+      expect(doubleClicks(), 1);
+
+      // Pin button stays left of the outline toggle and syncs across screens.
+      expect(button('置顶窗口'), findsOneWidget);
+      expect(
+        tester.getRect(button('切换大纲')).left,
+        greaterThan(tester.getRect(button('置顶窗口')).right),
+      );
+      await tester.tap(button('置顶窗口'));
+      await tester.pumpAndSettle();
+      expect(pinCalls(), [true]);
+      expect(button('取消置顶'), findsOneWidget);
+
+      // Floating outline exposes its header close button and can reopen cleanly.
+      expect(find.byType(OutlinePanel), findsOneWidget);
+      await tester.tap(button('关闭大纲'));
+      await tester.pumpAndSettle();
+      expect(find.byType(OutlinePanel), findsNothing);
+      await tester.tap(button('切换大纲'));
+      await tester.pumpAndSettle();
+      expect(find.byType(OutlinePanel), findsOneWidget);
+      await tester.tap(button('关闭大纲'));
+      await tester.pumpAndSettle();
+      expect(find.byType(OutlinePanel), findsNothing);
+
+      // On medium macOS widths where the outline opens as an endDrawer over the
+      // title bar, the close button aligns vertically with the title bar toggle.
+      tester.view.physicalSize = const Size(820, 900);
+      await tester.pumpAndSettle();
+      final toggleRect = tester.getRect(button('切换大纲'));
+      await tester.tapAt(toggleRect.center);
+      await tester.pumpAndSettle();
+      expect(find.byType(OutlinePanel), findsOneWidget);
+      expect(tester.getRect(button('关闭大纲')).top, toggleRect.top);
+      expect(tester.getRect(button('关闭大纲')).bottom, toggleRect.bottom);
+      await tester.tap(button('关闭大纲'));
+      await tester.pumpAndSettle();
+      expect(find.byType(OutlinePanel), findsNothing);
+      tester.view.physicalSize = const Size(1240, 820);
+      await tester.pumpAndSettle();
+
+      // Source viewer bar title area also supports double-click zoom and keeps pin state.
+      await reader.openLink('starter/main.blood');
+      await tester.pumpAndSettle();
+      expect(button('取消置顶'), findsOneWidget);
+      final sourcePos = tester.getCenter(find.text(reader.relPath));
+      await tester.tapAt(sourcePos);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tapAt(sourcePos);
+      await tester.pumpAndSettle();
+      expect(doubleClicks(), 2);
+
+      // Switching theme syncs light colors to the native window & WKWebView.
+      reader.setPreferences(reader.preferences.copyWith(isDark: false));
+      await tester.pumpAndSettle();
+      expect(syncCalls().last.arguments, {
+        'isDark': false,
+        'canvasColor': ReaderColors.light.canvasBg.toARGB32(),
+        'readerColor': ReaderColors.light.readerBg.toARGB32(),
+      });
+
+      // Home screen top title strip supports double-click zoom and unpinning.
+      await reader.home();
+      await tester.pumpAndSettle();
+      expect(button('取消置顶'), findsOneWidget);
+      await tester.tap(button('取消置顶'));
+      await tester.pumpAndSettle();
+      expect(pinCalls(), [true, false]);
+      expect(button('置顶窗口'), findsOneWidget);
+      final homeTitlePos = tester.getCenter(
+        find.byKey(const ValueKey('homeTitleBar')),
+      );
+      await tester.tapAt(homeTitlePos);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tapAt(homeTitlePos);
+      await tester.pumpAndSettle();
+      expect(doubleClicks(), 3);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
 }

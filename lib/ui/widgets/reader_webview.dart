@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_windows/webview_flutter_windows.dart' as win;
@@ -9,6 +10,7 @@ import 'package:webview_flutter_windows/webview_flutter_windows.dart' as win;
 import '../../domain/link_resolver.dart';
 import '../../domain/models.dart';
 import '../../services/local_asset_server.dart';
+import '../../services/window_chrome.dart';
 import '../../state/reader_controller.dart';
 import '../theme/reader_theme.dart';
 
@@ -37,10 +39,24 @@ class _ReaderWebViewState extends State<ReaderWebView> implements ReaderBridge {
   (double, double, double)? _layout;
   ReaderPreferences? _preferences;
 
+  void _syncNativeWebViewBackground(bool isDark) {
+    unawaited(WindowChrome.syncAppearance(isDark: isDark, expectWebView: true));
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      final bg = isDark
+          ? ReaderColors.dark.readerBg
+          : ReaderColors.light.readerBg;
+      unawaited(_web.setBackgroundColor(bg));
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     reader.bridge = this;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _syncNativeWebViewBackground(reader.preferences.isDark);
+    });
     _start();
   }
 
@@ -87,6 +103,13 @@ class _ReaderWebViewState extends State<ReaderWebView> implements ReaderBridge {
         return;
       }
       await _web.setJavaScriptMode(JavaScriptMode.unrestricted);
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        await _web.setBackgroundColor(
+          reader.preferences.isDark
+              ? ReaderColors.dark.readerBg
+              : ReaderColors.light.readerBg,
+        );
+      }
       await _web.setNavigationDelegate(
         NavigationDelegate(
           onNavigationRequest: (request) {
@@ -125,6 +148,7 @@ class _ReaderWebViewState extends State<ReaderWebView> implements ReaderBridge {
     if (data['type'] == 'ready') {
       _ready = true;
       _rendered = -1;
+      _syncNativeWebViewBackground(reader.preferences.isDark);
       _sync();
     } else if (data['revision'] == reader.revision) {
       reader.handleMessage(data);
@@ -171,6 +195,9 @@ class _ReaderWebViewState extends State<ReaderWebView> implements ReaderBridge {
         _send('renderDocument', opts);
       }
     } else if (_layout != layout || _preferences != prefs) {
+      if (_preferences?.isDark != prefs.isDark) {
+        _syncNativeWebViewBackground(prefs.isDark);
+      }
       opts['resized'] = _layout != layout;
       _send('setAppearance', opts);
     }

@@ -1,61 +1,93 @@
 import 'package:flutter/material.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../state/reader_controller.dart';
 import '../theme/reader_theme.dart';
 import 'reader_controls.dart';
 
 class OutlinePanel extends StatelessWidget {
-  const OutlinePanel({super.key, required this.controller, this.close});
+  const OutlinePanel({
+    super.key,
+    required this.controller,
+    this.close,
+    this.onClose,
+    this.alignCloseToTitleBar = false,
+    this.background,
+  });
   final ReaderController controller;
   final VoidCallback? close;
+  final VoidCallback? onClose;
+  final bool alignCloseToTitleBar;
+  final Color? background;
   @override
   Widget build(BuildContext context) {
     final c = context.readerColors;
     final phone = context.phone;
     final items = controller.headings;
+    final titleRow = Row(
+      children: [
+        Expanded(
+          child: Text(
+            '本文大纲',
+            style: uiText(
+              c.textPrimary,
+              size: phone ? 13.5 : 13,
+              weight: FontWeight.w600,
+            ),
+          ),
+        ),
+        Text(
+          '${items.length} 节',
+          style: ReaderTypography.mono(c.textMuted, size: 11.5),
+        ),
+        if (onClose != null) ...[
+          const SizedBox(width: 4),
+          ReaderButton(LucideIcons.x, '关闭大纲', onClose),
+        ],
+      ],
+    );
     return ColoredBox(
-      color: phone ? c.surfaceElevated : c.sidebarBg,
+      color: background ?? (phone ? c.surfaceElevated : c.sidebarBg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(
-              phone ? 18 : 14,
-              phone ? 16 : 14,
-              phone ? 16 : 12,
-              10,
-            ),
+            padding: alignCloseToTitleBar
+                ? const EdgeInsets.fromLTRB(14, 0, 8, 10)
+                : EdgeInsets.fromLTRB(
+                    phone ? 18 : 14,
+                    phone
+                        ? 16
+                        : onClose != null
+                        ? 10
+                        : 14,
+                    phone
+                        ? 16
+                        : onClose != null
+                        ? 8
+                        : 12,
+                    10,
+                  ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '本文大纲',
-                        style: uiText(
-                          c.textPrimary,
-                          size: phone ? 13.5 : 13,
-                          weight: FontWeight.w600,
-                        ),
-                      ),
+                if (alignCloseToTitleBar)
+                  SizedBox(height: context.titleBarHeight, child: titleRow)
+                else
+                  titleRow,
+                SizedBox(height: onClose != null ? 0 : 3),
+                Padding(
+                  padding: EdgeInsets.only(right: onClose != null ? 6 : 0),
+                  child: Text(
+                    controller.title,
+                    style: uiText(
+                      c.textMuted,
+                      size: 11.5,
+                      weight: FontWeight.w400,
                     ),
-                    Text(
-                      '${items.length} 节',
-                      style: ReaderTypography.mono(c.textMuted, size: 11.5),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  controller.title,
-                  style: uiText(
-                    c.textMuted,
-                    size: 11.5,
-                    weight: FontWeight.w400,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import 'services/persistence_store.dart';
+import 'services/window_chrome.dart';
 import 'state/reader_controller.dart';
 import 'ui/screens/home_screen.dart';
 import 'ui/screens/reader_screen.dart';
@@ -38,16 +39,21 @@ class _EggplantMarkdownState extends State<EggplantMarkdown>
     super.initState();
     _dark = reader.preferences.isDark;
     _home = reader.atHome;
+    unawaited(WindowChrome.syncAppearance(isDark: _dark));
     reader.addListener(_changed);
     WidgetsBinding.instance.addObserver(this);
   }
 
   void _changed() {
     if (_dark == reader.preferences.isDark && _home == reader.atHome) return;
+    final darkChanged = _dark != reader.preferences.isDark;
     setState(() {
       _dark = reader.preferences.isDark;
       _home = reader.atHome;
     });
+    if (darkChanged) {
+      unawaited(WindowChrome.syncAppearance(isDark: _dark));
+    }
   }
 
   @override
