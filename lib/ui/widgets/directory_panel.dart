@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../domain/models.dart';
@@ -91,7 +92,9 @@ class _DirectoryPanelState extends State<DirectoryPanel> {
     final label = number == null
         ? node.displayTitle
         : node.displayTitle.replaceFirst(RegExp(r'^\d+[\s·._、-]+'), '');
+    final completed = !node.isDirectory && reader.isCompleted(node.relPath);
     return ReaderRow(
+      key: ValueKey('${reader.workspace!.location}:${node.relPath}'),
       selected: selected,
       onTap: () {
         if (node.isDirectory) {
@@ -108,7 +111,7 @@ class _DirectoryPanelState extends State<DirectoryPanel> {
         child: Padding(
           padding: EdgeInsets.only(
             left: 10 + depth.clamp(0, 6) * 13.0,
-            right: 10,
+            right: node.isDirectory ? 10 : (context.touch ? 0 : 2),
           ),
           child: Row(
             children: [
@@ -153,6 +156,13 @@ class _DirectoryPanelState extends State<DirectoryPanel> {
                   ),
                 ),
               ),
+              if (!node.isDirectory)
+                _DocumentCompletionMark(
+                  label: label,
+                  completed: completed,
+                  selected: selected,
+                  onToggle: () => reader.toggleCompleted(node.relPath),
+                ),
             ],
           ),
         ),
@@ -345,6 +355,161 @@ class _DirectoryPanelState extends State<DirectoryPanel> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _DocumentCompletionMark extends StatefulWidget {
+  const _DocumentCompletionMark({
+    required this.label,
+    required this.completed,
+    required this.selected,
+    required this.onToggle,
+  });
+
+  final String label;
+  final bool completed;
+  final bool selected;
+  final VoidCallback onToggle;
+
+  @override
+  State<_DocumentCompletionMark> createState() =>
+      _DocumentCompletionMarkState();
+}
+
+class _DocumentCompletionMarkState extends State<_DocumentCompletionMark> {
+  bool _hovered = false;
+  bool _pressed = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.readerColors;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final touch = context.touch;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final duration = reduceMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
+    final active = _hovered || _pressed;
+    final diameter = touch ? 18.0 : 16.0;
+    final iconSize = touch ? 12.0 : 10.5;
+
+    final Color borderColor;
+    final Color fillColor;
+    if (widget.completed) {
+      borderColor = _focused
+          ? c.accent
+          : c.success.withValues(alpha: active ? 1.0 : (dark ? 0.82 : 0.88));
+      fillColor = c.success.withValues(
+        alpha: active ? (dark ? 0.22 : 0.18) : (dark ? 0.14 : 0.12),
+      );
+    } else {
+      borderColor = _focused
+          ? c.accent
+          : active
+          ? c.textSecondary
+          : c.textMuted.withValues(
+              alpha: dark
+                  ? (widget.selected ? 0.62 : 0.40)
+                  : (widget.selected ? 0.58 : 0.44),
+            );
+      fillColor = active
+          ? c.surfaceSubtle.withValues(alpha: 0.7)
+          : Colors.transparent;
+    }
+
+    final showPreview = !widget.completed && active;
+    final checkColor = widget.completed
+        ? c.success
+        : c.textMuted.withValues(alpha: 0.55);
+
+    final control = Semantics(
+      container: true,
+      button: true,
+      checked: widget.completed,
+      excludeSemantics: true,
+      onTap: widget.onToggle,
+      label: widget.completed
+          ? '取消已读 ${widget.label}'
+          : '标记已读 ${widget.label}',
+      child: FocusableActionDetector(
+        onShowFocusHighlight: (value) => setState(() => _focused = value),
+        shortcuts: const {
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        },
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              widget.onToggle();
+              return null;
+            },
+          ),
+        },
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onToggle,
+            onTapDown: (_) => setState(() => _pressed = true),
+            onTapUp: (_) => setState(() => _pressed = false),
+            onTapCancel: () => setState(() => _pressed = false),
+            child: SizedBox(
+              width: touch ? 48 : 32,
+              height: touch ? 48 : 38,
+              child: Center(
+                child: AnimatedContainer(
+                  duration: duration,
+                  curve: Curves.easeOutCubic,
+                  width: diameter,
+                  height: diameter,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: fillColor,
+                    border: Border.all(
+                      color: borderColor,
+                      width: _focused ? 1.5 : 1.35,
+                    ),
+                  ),
+                  child: Center(
+                    child: AnimatedOpacity(
+                      duration: duration,
+                      curve: Curves.easeOutCubic,
+                      opacity: widget.completed || showPreview ? 1 : 0,
+                      child: AnimatedScale(
+                        duration: duration,
+                        curve: Curves.easeOutBack,
+                        scale: widget.completed
+                            ? 1.0
+                            : (showPreview ? 0.9 : 0.55),
+                        child: Icon(
+                          LucideIcons.check,
+                          size: iconSize,
+                          color: checkColor,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    if (touch) return control;
+    return ShadTooltip(
+      waitDuration: const Duration(milliseconds: 500),
+      hoverStrategies: const ShadHoverStrategies(),
+      builder: (_) => Text(
+        widget.completed ? '已读完（点击取消）' : '标记为已读',
+        style: uiText(c.textPrimary, size: 12),
+      ),
+      child: control,
     );
   }
 }

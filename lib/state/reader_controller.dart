@@ -96,6 +96,11 @@ class ReaderController extends ChangeNotifier {
   List<DocumentNode> tree = const [];
   List<DocumentNode> get filteredTree => filterTree(tree, query);
   Map<String, String?> _titles = {};
+  Set<String> _completed = {};
+  bool _atBottom = false;
+  bool _suppressBottomUntilLeave = false;
+  Set<String> get completedDocuments => Set.unmodifiable(_completed);
+  bool isCompleted(String path) => _completed.contains(path);
   List<HeadingItem> headings = const [];
   final scrollProgress = ValueNotifier<double>(0);
   double get progress => scrollProgress.value;
@@ -615,6 +620,7 @@ class ReaderController extends ChangeNotifier {
         ? store.readingState(record.location, path)
         : history.current?.state;
     workspace = record;
+    _completed = store.completedDocuments(record.location);
     fs = source;
     if (source is GitHubWorkspaceFs) {
       // Media and branch requests can outlive navigation. During navigation
@@ -653,6 +659,9 @@ class ReaderController extends ChangeNotifier {
     await fs?.close();
     history.clear();
     workspace = null;
+    _completed = {};
+    _atBottom = false;
+    _suppressBottomUntilLeave = false;
     fs = null;
     content = title = activeHeading = '';
     headings = const [];
@@ -703,10 +712,11 @@ class ReaderController extends ChangeNotifier {
     }
     targetAnchor = anchor;
     headings = const [];
-    activeHeading = anchor ?? history.current?.state?.anchorHeadingId ?? '';
-    scrollProgress.value = anchor == null
-        ? history.current?.state?.scrollRatio ?? 0
-        : 0;
+    _atBottom = false;
+    _suppressBottomUntilLeave = false;
+    final saved = history.current?.state;
+    activeHeading = anchor ?? saved?.anchorHeadingId ?? '';
+    scrollProgress.value = anchor == null ? saved?.scrollRatio ?? 0 : 0;
     find = const FindState();
     barHidden = false;
     revision++;
@@ -715,6 +725,24 @@ class ReaderController extends ChangeNotifier {
 
   void filter(String value) {
     query = value;
+    _notify();
+  }
+
+  void toggleCompleted(String path) => setCompleted(path, !isCompleted(path));
+
+  void setCompleted(String path, bool completed) {
+    if (atHome) return;
+    final location = workspace!.location;
+    if (completed) {
+      _completed.add(path);
+      if (path == relPath) _suppressBottomUntilLeave = false;
+    } else {
+      _completed.remove(path);
+      if (path == relPath && !isSource) {
+        _suppressBottomUntilLeave = _atBottom || scrollProgress.value >= 0.98;
+      }
+    }
+    unawaited(store.saveCompletedDocuments(location, _completed));
     _notify();
   }
 
@@ -924,6 +952,8 @@ class ReaderController extends ChangeNotifier {
   }
 
   void handleMessage(Json event) {
+    final eventRevision = event['revision'];
+    if (eventRevision != null && eventRevision != revision) return;
     if (atHome || _disposed) return;
     switch (event['type']) {
       case 'headings':
@@ -947,7 +977,29 @@ class ReaderController extends ChangeNotifier {
             !find.isOpen) {
           barHidden = true;
         }
-        if (wasHidden == barHidden) return;
+        var newlyCompleted = false;
+        if (!isSource) {
+          final atBottom = event['atBottom'] as bool?;
+          final userScrolled = event['userScrolled'] as bool?;
+          final movedDown =
+              event['movedDown'] as bool? ?? (event['direction'] != 'up');
+          if (atBottom != null) {
+            _atBottom = atBottom;
+            if (!atBottom) _suppressBottomUntilLeave = false;
+          }
+          if (atBottom == true &&
+              userScrolled == true &&
+              movedDown &&
+              !_suppressBottomUntilLeave &&
+              relPath.isNotEmpty &&
+              _completed.add(relPath)) {
+            newlyCompleted = true;
+            unawaited(
+              store.saveCompletedDocuments(workspace!.location, _completed),
+            );
+          }
+        }
+        if (wasHidden == barHidden && !newlyCompleted) return;
       case 'bodyTap':
         barHidden = false;
       case 'findResult':

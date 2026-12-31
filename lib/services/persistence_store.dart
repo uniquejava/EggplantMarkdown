@@ -56,6 +56,23 @@ class PersistenceStore {
   Future<bool> _save(Iterable<WorkspaceRecord> records) =>
       _prefs.setStringList('recent', records.take(20).map(jsonEncode).toList());
 
+  String _completedKey(String location) => 'completed.${jsonEncode(location)}';
+
+  Set<String> completedDocuments(String location) {
+    try {
+      return _prefs.getStringList(_completedKey(location))?.toSet() ?? {};
+    } on TypeError {
+      return {};
+    }
+  }
+
+  Future<bool> saveCompletedDocuments(String location, Set<String> paths) {
+    final key = _completedKey(location);
+    return paths.isEmpty
+        ? _prefs.remove(key)
+        : _prefs.setStringList(key, paths.toList()..sort());
+  }
+
   String _key(String location, String relPath) =>
       'state.${jsonEncode([location, relPath])}';
   ReadingState? readingState(String location, String relPath) =>

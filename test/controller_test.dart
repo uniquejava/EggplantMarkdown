@@ -266,6 +266,180 @@ void main() {
     },
   );
 
+  group('document completion', () {
+    void scroll(
+      double progress, {
+      bool userScrolled = true,
+      String direction = 'none',
+      bool? movedDown,
+      int? revision,
+    }) {
+      const maxScroll = 10000;
+      final y = progress * maxScroll;
+      reader.handleMessage({
+        'type': 'scroll',
+        'revision': ?revision,
+        'y': y,
+        'progress': progress,
+        'direction': direction,
+        'movedDown': ?movedDown,
+        'atBottom': maxScroll - y <= 32,
+        'userScrolled': userScrolled,
+      });
+    }
+
+    test(
+      'the store tolerates bad data, sorts paths and removes empty lists',
+      () async {
+        const location = '/books/test';
+        const key = 'completed."/books/test"';
+        final prefs = await SharedPreferences.getInstance();
+        expect(store.completedDocuments(location), isEmpty);
+        await prefs.setString(key, 'broken');
+        expect(store.completedDocuments(location), isEmpty);
+        await store.saveCompletedDocuments(location, {'z.md', 'a.md'});
+        expect(prefs.getStringList(key), ['a.md', 'z.md']);
+        await store.saveCompletedDocuments(location, {});
+        expect(prefs.containsKey(key), isFalse);
+      },
+    );
+
+    test('reaching the bottom notifies once and survives restart', () async {
+      await reader.openWorkspace(tutorial);
+      var notifications = 0;
+      reader.addListener(() => notifications++);
+      scroll(.5);
+      expect(reader.progress, .5);
+      expect(notifications, 0);
+      expect(reader.completedDocuments, isEmpty);
+      scroll(1, direction: 'down', movedDown: true);
+      expect(reader.isCompleted('README.md'), isTrue);
+      expect(notifications, 1);
+      scroll(1, direction: 'down', movedDown: true);
+      expect(notifications, 1);
+      expect(() => reader.completedDocuments.clear(), throwsUnsupportedError);
+
+      await reader.home();
+      expect(reader.completedDocuments, isEmpty);
+      SharedPreferences.resetStatic();
+      final restarted = ReaderController(
+        await PersistenceStore.open(),
+        openFs: (_) => MemoryWorkspace(),
+      );
+      addTearDown(restarted.dispose);
+      await restarted.openWorkspace(tutorial);
+      expect(restarted.completedDocuments, {'README.md'});
+    });
+
+    test(
+      'scrolling down to the bottom completes even from mid-page or after an anchor jump',
+      () async {
+        await store.saveReadingState(
+          tutorial.location,
+          'README.md',
+          ReadingState(scrollRatio: .5),
+        );
+        await reader.openWorkspace(tutorial);
+        scroll(1, direction: 'down', movedDown: true);
+        expect(reader.completedDocuments, {'README.md'});
+
+        await reader.openLink('09-injection/README.md#完整示例');
+        expect(reader.targetAnchor, '完整示例');
+        scroll(1, direction: 'down', movedDown: true);
+        expect(reader.completedDocuments, {'README.md', chapter});
+      },
+    );
+
+    test('only downward user movement at the bottom can complete a read', () async {
+      await reader.openWorkspace(tutorial);
+      scroll(1, userScrolled: false, movedDown: false);
+      scroll(.9999, movedDown: false);
+      expect(reader.completedDocuments, isEmpty);
+      scroll(.999, direction: 'up');
+      expect(reader.completedDocuments, isEmpty);
+      scroll(1, direction: 'down', movedDown: true);
+      expect(reader.completedDocuments, {'README.md'});
+    });
+
+    test('stale scrolls cannot update or complete the next page', () async {
+      await reader.openWorkspace(tutorial);
+      final previous = reader.revision;
+      await reader.openDocument(chapter);
+      scroll(1, revision: previous, direction: 'down', movedDown: true);
+      expect(reader.progress, 0);
+      expect(reader.barHidden, isFalse);
+      expect(reader.completedDocuments, isEmpty);
+
+      scroll(1, revision: reader.revision, direction: 'down', movedDown: true);
+      expect(reader.completedDocuments, {chapter});
+    });
+
+    test(
+      'unchecking while parked at the bottom stays unchecked until leaving the bottom',
+      () async {
+        await reader.openWorkspace(tutorial);
+        final path = reader.relPath;
+        scroll(1, direction: 'down', movedDown: true);
+        expect(reader.isCompleted(path), isTrue);
+
+        reader.toggleCompleted(path);
+        expect(reader.isCompleted(path), isFalse);
+        expect(store.completedDocuments(tutorial.location), isEmpty);
+
+        // Staying in the bottom region does not immediately re-check.
+        scroll(1, direction: 'down', movedDown: true);
+        expect(reader.isCompleted(path), isFalse);
+
+        // Leaving the bottom and scrolling back down re-enables completion.
+        scroll(.7, direction: 'up', movedDown: false);
+        scroll(1, direction: 'down', movedDown: true);
+        expect(reader.isCompleted(path), isTrue);
+      },
+    );
+
+    test(
+      'unchecking away from the bottom still allows scrolling down to complete',
+      () async {
+        await reader.openWorkspace(tutorial);
+        final path = reader.relPath;
+        reader.toggleCompleted(path);
+        scroll(.5, direction: 'down', movedDown: true);
+        reader.toggleCompleted(path);
+        expect(reader.isCompleted(path), isFalse);
+        scroll(1, direction: 'down', movedDown: true);
+        expect(reader.isCompleted(path), isTrue);
+      },
+    );
+
+    test('scrolling through source code never completes it', () async {
+      await reader.openWorkspace(tutorial);
+      await reader.openLink('09-injection/starter/main.blood');
+      expect(reader.isSource, isTrue);
+      scroll(1, direction: 'down', movedDown: true);
+      expect(reader.progress, 1);
+      expect(reader.completedDocuments, isEmpty);
+      expect(store.completedDocuments(tutorial.location), isEmpty);
+    });
+
+    test(
+      'identical paths are independent across workspace locations',
+      () async {
+        final reader = ReaderController(store, openFs: MemoryWorkspace.new);
+        addTearDown(reader.dispose);
+        await reader.openWorkspace(tutorial);
+        reader.toggleCompleted('README.md');
+        await reader.openWorkspace(single);
+        expect(reader.relPath, 'README.md');
+        expect(reader.completedDocuments, isEmpty);
+        await reader.home();
+        reader.toggleCompleted(chapter);
+        expect(reader.completedDocuments, isEmpty);
+        await reader.openWorkspace(tutorial);
+        expect(reader.completedDocuments, {'README.md'});
+      },
+    );
+  });
+
   test('chapter journey restores per-visit state, source progress, anchors and restart', () async {
     await reader.openWorkspace(tutorial);
     expect(reader.relPath, 'README.md');

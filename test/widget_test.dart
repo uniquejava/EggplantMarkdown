@@ -825,4 +825,73 @@ void main() {
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),
   );
 
+  testWidgets(
+    'directory completion check auto-checks on scroll and toggles without navigating',
+    (tester) async {
+      final reader = await mount(tester, const Size(1240, 820));
+      expect(reader.relPath, chapter);
+      expect(find.bySemanticsLabel('标记已读 给同一本书换运费'), findsOneWidget);
+      expect(find.bySemanticsLabel('标记已读 下载'), findsOneWidget);
+
+      // Scrolling down to the bottom auto-checks the active chapter.
+      reader.handleMessage({
+        'type': 'scroll',
+        'y': 980,
+        'direction': 'down',
+        'progress': 1.0,
+        'atBottom': true,
+        'userScrolled': true,
+        'movedDown': true,
+      });
+      await tester.pumpAndSettle();
+      expect(reader.isCompleted(chapter), isTrue);
+      expect(find.bySemanticsLabel('取消已读 给同一本书换运费'), findsOneWidget);
+
+      // Clicking another chapter's check toggles it without changing the open doc.
+      await tester.tap(find.bySemanticsLabel('标记已读 下载'));
+      await tester.pumpAndSettle();
+      expect(reader.isCompleted('08-download/README.md'), isTrue);
+      expect(reader.relPath, chapter);
+      expect(find.bySemanticsLabel('取消已读 下载'), findsOneWidget);
+
+      // Clicking again unchecks it without navigating.
+      await tester.tap(find.bySemanticsLabel('取消已读 下载'));
+      await tester.pumpAndSettle();
+      expect(reader.isCompleted('08-download/README.md'), isFalse);
+      expect(reader.relPath, chapter);
+
+      // Screen reader / semantic tap action activates the check without navigating.
+      final semanticsHandle = tester.ensureSemantics();
+      try {
+        tester.semantics.tap(find.semantics.byLabel('标记已读 下载'));
+        await tester.pumpAndSettle();
+        expect(reader.isCompleted('08-download/README.md'), isTrue);
+        expect(reader.relPath, chapter);
+      } finally {
+        semanticsHandle.dispose();
+      }
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  testWidgets(
+    'phone directory completion check has 48dp touch target and keeps drawer open',
+    (tester) async {
+      final reader = await mount(tester, const Size(390, 844));
+      await tester.tap(button('目录'));
+      await tester.pumpAndSettle();
+      final checkFinder = find.bySemanticsLabel('标记已读 下载');
+      expect(checkFinder, findsOneWidget);
+      final checkSize = tester.getSize(checkFinder);
+      expect(checkSize.width, greaterThanOrEqualTo(48));
+      expect(checkSize.height, greaterThanOrEqualTo(48));
+
+      await tester.tap(checkFinder);
+      await tester.pumpAndSettle();
+      expect(reader.isCompleted('08-download/README.md'), isTrue);
+      expect(reader.relPath, chapter);
+      expect(find.byType(DirectoryPanel), findsOneWidget);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
 }
