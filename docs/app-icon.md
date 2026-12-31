@@ -26,6 +26,7 @@ python3 scripts/generate_app_icons.py \
 | macOS | `macos/Runner/Assets.xcassets/AppIcon.appiconset/` | 预烘约 10% 光学边距（`824/1024`）+ `22.37%` squircle 圆角；`app_icon_1024.png` opaque span ≈ `0.805`（不额外放未分配文件，避免 `actool` 告警） |
 | Android（传统） | `android/app/src/main/res/mipmap-*/ic_launcher.png` | `48–192px` 全幅方图 |
 | Android（Adaptive） | `mipmap-anydpi-v26/` + `drawable/ic_launcher_background.xml` + `drawable/ic_launcher_foreground.png` | 背景为与母图四角匹配的斜向渐变（`#2C2449 → #221F38 → #15151D`），前景按圆角矩形 SDF 平滑羽化边缘，确保圆形/圆角矩形启动器均无接缝 |
+| macOS（菜单栏托盘） | `macos/Runner/AppDelegate.swift`（`makeTrayIconImage()`） | 运行时绘制的 `18×18pt` 单色矢量模板图标（`isTemplate = true`），呼应正方折角文档与 `M↓` 标识，自动适配深浅色菜单栏与 Retina 分辨率 |
 
 `AndroidManifest.xml` 已同步声明 `android:roundIcon="@mipmap/ic_launcher_round"`。
 
