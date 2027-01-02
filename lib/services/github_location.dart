@@ -148,15 +148,26 @@ class GitHubLocation {
   }
 
   String get display => 'github.com/$owner/$repo';
-  String get webUrl => Uri(
+  String get webUrl => _webUrl(isDirectory: !isFile);
+
+  String webUrlFor(String relPath, {bool isDirectory = false}) {
+    if (!isSafeRelativePath(relPath)) {
+      throw ArgumentError.value(relPath, 'relPath');
+    }
+    if (isFile) return webUrl;
+    return _webUrl(isDirectory: isDirectory, relPath: relPath);
+  }
+
+  String _webUrl({required bool isDirectory, String? relPath}) => Uri(
     scheme: 'https',
     host: 'github.com',
     pathSegments: [
       owner,
       repo,
-      isFile ? 'blob' : 'tree',
+      isDirectory ? 'tree' : 'blob',
       ...ref.split('/'),
       if (path.isNotEmpty) ...path.split('/'),
+      if (relPath != null) ...relPath.split('/'),
     ],
   ).toString();
 

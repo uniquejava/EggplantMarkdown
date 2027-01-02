@@ -3,11 +3,32 @@
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <flutter/standard_method_codec.h>
+#include <objbase.h>
+#include <shlobj.h>
 #include <windowsx.h>
 
 #include <optional>
+#include <string>
 
 #include "flutter/generated_plugin_registrant.h"
+
+namespace {
+
+std::wstring Utf8ToWidePath(const std::string& path) {
+  if (path.empty() || path.find('\0') != std::string::npos) return {};
+  const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                       path.c_str(), -1, nullptr, 0);
+  if (size == 0) return {};
+  std::wstring wide_path(size, L'\0');
+  if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, path.c_str(), -1,
+                           wide_path.data(), size)) {
+    return {};
+  }
+  wide_path.pop_back();  // The size includes the terminating null.
+  return wide_path;
+}
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -32,6 +53,7 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
   SetUpTitleBar();
+  SetUpStorageChannel();
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
@@ -46,6 +68,10 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  if (storage_channel_) {
+    storage_channel_->SetMethodCallHandler(nullptr);
+    storage_channel_.reset();
+  }
   if (window_channel_) {
     window_channel_->SetMethodCallHandler(nullptr);
     window_channel_.reset();
@@ -55,6 +81,37 @@ void FlutterWindow::OnDestroy() {
   }
 
   Win32Window::OnDestroy();
+}
+
+void FlutterWindow::SetUpStorageChannel() {
+  storage_channel_ = std::make_unique<flutter::MethodChannel<>>(
+      flutter_controller_->engine()->messenger(),
+      "com.eggplant.markdown/storage",
+      &flutter::StandardMethodCodec::GetInstance());
+  storage_channel_->SetMethodCallHandler([](const auto& call, auto result) {
+    if (call.method_name() != "revealInFileManager") {
+      result->NotImplemented();
+      return;
+    }
+    const auto* path = std::get_if<std::string>(call.arguments());
+    const auto wide_path = path ? Utf8ToWidePath(*path) : std::wstring{};
+    if (wide_path.empty()) {
+      result->Error("reveal", "Invalid path");
+      return;
+    }
+    if (GetFileAttributesW(wide_path.c_str()) == INVALID_FILE_ATTRIBUTES) {
+      result->Success(flutter::EncodableValue(false));
+      return;
+    }
+    PIDLIST_ABSOLUTE pidl = nullptr;
+    HRESULT hr =
+        SHParseDisplayName(wide_path.c_str(), nullptr, &pidl, 0, nullptr);
+    if (SUCCEEDED(hr)) {
+      hr = SHOpenFolderAndSelectItems(pidl, 0, nullptr, 0);
+    }
+    CoTaskMemFree(pidl);
+    result->Success(flutter::EncodableValue(SUCCEEDED(hr)));
+  });
 }
 
 void FlutterWindow::SetUpTitleBar() {

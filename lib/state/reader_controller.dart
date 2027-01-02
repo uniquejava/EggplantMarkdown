@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show FileSystemException;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -45,11 +46,17 @@ class ReaderController extends ChangeNotifier {
     this.store, {
     this.picker = WorkspaceFs.pick,
     WorkspaceFs Function(WorkspaceRecord)? openFs,
+    Future<bool> Function(String path)? revealFile,
+    Future<bool> Function(Uri url)? launchExternalUrl,
     GitHubTokenStore? tokenStore,
     http.Client? httpClient,
     GitHubCache? gitHubCache,
   }) : preferences = store.preferences,
        recent = store.recent,
+       _revealFile = revealFile ?? WorkspaceFs.revealInFileManager,
+       _launchExternalUrl =
+           launchExternalUrl ??
+           ((uri) => launchUrl(uri, mode: LaunchMode.externalApplication)),
        _tokenStore = tokenStore ?? const SecureGitHubTokenStore(),
        _api = GitHubApi(client: httpClient),
        _cache = gitHubCache ?? GitHubCache() {
@@ -62,6 +69,8 @@ class ReaderController extends ChangeNotifier {
   final PersistenceStore store;
   final Future<WorkspaceRecord?> Function(WorkspaceKind) picker;
   late final WorkspaceFs Function(WorkspaceRecord) openFs;
+  final Future<bool> Function(String path) _revealFile;
+  final Future<bool> Function(Uri url) _launchExternalUrl;
   final GitHubTokenStore _tokenStore;
   final GitHubApi _api;
   final GitHubCache _cache;
@@ -327,6 +336,27 @@ class ReaderController extends ChangeNotifier {
     }
   }, refreshing: true);
 
+  Future<void> refreshWorkspace() {
+    if (atHome) return Future<void>.value();
+    if (isGitHub) return refreshGitHub();
+    return _navigate(() async {
+      final current = workspace;
+      final source = fs;
+      if (current == null || source == null) return;
+      final beforeRevision = revision;
+      await _openWorkspace(
+        current,
+        source,
+        null,
+        preferredPath: relPath,
+        refreshing: true,
+      );
+      if (revision != beforeRevision && message == null) {
+        status(current.isFolder ? '已刷新目录和文档' : '已刷新文档');
+      }
+    }, refreshing: true);
+  }
+
   Future<void> pick(WorkspaceKind kind, {String? continueLink}) async {
     try {
       final record = await picker(kind);
@@ -561,11 +591,24 @@ class ReaderController extends ChangeNotifier {
       final path = direct ?? matches.single;
       loaded = await _load(source, path);
       continuation = await _links(source).resolve(path, continueLink);
-    } else if (preferredPath != null &&
-        isSource &&
+    } else if (loaded == null &&
+        preferredPath != null &&
+        (isSource || (refreshing && !titles.containsKey(preferredPath))) &&
         await source.exists(preferredPath)) {
-      loaded = await _load(source, preferredPath);
-    } else if (loaded == null) {
+      try {
+        loaded = await _load(source, preferredPath, cachedOnly: offline);
+      } on GitHubRequestCancelled {
+        rethrow;
+      } on GitHubNetworkError {
+        if (!offline) rethrow;
+      } on GitHubException {
+        rethrow;
+      } catch (_) {
+        if (source is GitHubWorkspaceFs && !offline) rethrow;
+        // Fall back to indexed documents if the current file became unreadable.
+      }
+    }
+    if (loaded == null) {
       final last =
           preferredPath ??
           recent
@@ -728,6 +771,107 @@ class ReaderController extends ChangeNotifier {
     _notify();
   }
 
+  bool get canCopyLocalPath => !atHome && (fs?.supportsLocalPath ?? false);
+  bool get canRevealInFileManager =>
+      canCopyLocalPath &&
+      (defaultTargetPlatform == TargetPlatform.macOS ||
+          defaultTargetPlatform == TargetPlatform.windows);
+
+  Future<bool> revealNodeInFileManager(DocumentNode node) async {
+    if (!canRevealInFileManager) return false;
+    final source = fs!;
+    bool failed() {
+      if (!_disposed && fs == source) {
+        status(
+          defaultTargetPlatform == TargetPlatform.windows
+              ? '无法在文件资源管理器中显示，文件可能已被移动或删除'
+              : '无法在访达中显示，文件可能已被移动或删除',
+        );
+      }
+      return false;
+    }
+
+    try {
+      final localPath = await source.resolveLocalPath(node.relPath);
+      if (_disposed || fs != source || localPath == null) return false;
+      final ok = await _revealFile(localPath);
+      if (_disposed || fs != source) return ok;
+      if (!ok) return failed();
+      return ok;
+    } on FileSystemException {
+      return failed();
+    } on PlatformException {
+      return failed();
+    } on MissingPluginException {
+      return failed();
+    }
+  }
+
+  Future<bool> copyNodeLocalPath(DocumentNode node) async {
+    if (!canCopyLocalPath) return false;
+    final source = fs!;
+    try {
+      final localPath = await source.resolveLocalPath(node.relPath);
+      if (_disposed || fs != source || localPath == null) return false;
+      await Clipboard.setData(ClipboardData(text: localPath));
+      if (!_disposed && fs == source) status('已复制路径');
+      return true;
+    } on FileSystemException {
+      if (!_disposed && fs == source) status('无法获取本地路径，文件可能已被移动或删除');
+      return false;
+    } on PlatformException {
+      if (!_disposed && fs == source) status('复制失败，请重试');
+      return false;
+    }
+  }
+
+  Future<bool> copyNodeRelativePath(DocumentNode node) async {
+    if (atHome) return false;
+    final source = fs;
+    if (source == null) return false;
+    try {
+      await Clipboard.setData(ClipboardData(text: node.relPath));
+      if (!_disposed && fs == source) status('已复制相对路径');
+      return true;
+    } on PlatformException {
+      if (!_disposed && fs == source) status('复制失败，请重试');
+      return false;
+    }
+  }
+
+  String? gitHubWebUrlFor(DocumentNode node) {
+    if (atHome || gitHub == null) return null;
+    return gitHub!.webUrlFor(node.relPath, isDirectory: node.isDirectory);
+  }
+
+  Future<bool> openNodeOnGitHub(DocumentNode node) async {
+    final source = fs;
+    final url = gitHubWebUrlFor(node);
+    if (source == null || url == null) return false;
+    try {
+      final ok = await _launchExternalUrl(Uri.parse(url));
+      if (!ok && !_disposed && fs == source) status('无法打开：$url');
+      return ok;
+    } catch (_) {
+      if (!_disposed && fs == source) status('无法打开：$url');
+      return false;
+    }
+  }
+
+  Future<bool> copyNodeGitHubUrl(DocumentNode node) async {
+    final source = fs;
+    final url = gitHubWebUrlFor(node);
+    if (source == null || url == null) return false;
+    try {
+      await Clipboard.setData(ClipboardData(text: url));
+      if (!_disposed && fs == source) status('已复制 GitHub 链接');
+      return true;
+    } on PlatformException {
+      if (!_disposed && fs == source) status('复制失败，请重试');
+      return false;
+    }
+  }
+
   void toggleCompleted(String path) => setCompleted(path, !isCompleted(path));
 
   void setCompleted(String path, bool completed) {
@@ -846,10 +990,7 @@ class ReaderController extends ChangeNotifier {
       if (target.kind == LinkKind.anchor) {
         await jump(target.anchor!);
       } else if (target.kind == LinkKind.external) {
-        if (!await launchUrl(
-          target.url!,
-          mode: LaunchMode.externalApplication,
-        )) {
+        if (!await _launchExternalUrl(target.url!)) {
           status('无法打开：$href');
         }
       } else {
@@ -1023,6 +1164,9 @@ class ReaderController extends ChangeNotifier {
         return;
       case 'missingAnchor':
         status('未找到文内标题：${event['id']}');
+        return;
+      case 'refresh':
+        unawaited(refreshWorkspace());
         return;
       default:
         return;

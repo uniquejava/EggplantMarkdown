@@ -157,6 +157,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
     void increase() => adjust(1);
     return {
       const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _find,
+      const SingleActivator(LogicalKeyboardKey.keyR, meta: true):
+          reader.refreshWorkspace,
+      const SingleActivator(LogicalKeyboardKey.keyR, control: true):
+          reader.refreshWorkspace,
+      const SingleActivator(LogicalKeyboardKey.f5): reader.refreshWorkspace,
       const SingleActivator(LogicalKeyboardKey.bracketLeft, meta: true):
           reader.back,
       const SingleActivator(LogicalKeyboardKey.bracketRight, meta: true):

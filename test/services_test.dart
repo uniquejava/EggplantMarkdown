@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:eggplant_markdown/domain/models.dart';
+import 'package:eggplant_markdown/services/github_location.dart';
 import 'package:eggplant_markdown/services/local_asset_server.dart';
 import 'package:eggplant_markdown/services/workspace_fs.dart';
 import 'package:flutter/services.dart';
@@ -33,6 +34,82 @@ void main() {
   });
   tearDown(() async => temp.delete(recursive: true));
 
+  Matcher pathError(String message) => throwsA(
+    isA<FileSystemException>().having((e) => e.message, 'message', message),
+  );
+
+  test(
+    'local paths resolve both file and folder nodes inside the root',
+    () async {
+      expect(fs.supportsLocalPath, isTrue);
+      const file = '09 章/README.md';
+      const folder = '09 章/starter';
+      expect(
+        await fs.resolveLocalPath(file),
+        await File('${root.path}/$file').resolveSymbolicLinks(),
+      );
+      expect(
+        await fs.resolveLocalPath(folder),
+        await Directory('${root.path}/$folder').resolveSymbolicLinks(),
+      );
+      expect(await fs.exists(file), isTrue);
+      expect(await fs.exists(folder), isFalse);
+      await expectLater(
+        fs.resolveLocalPath('missing.md'),
+        pathError('文件或文件夹不存在'),
+      );
+      await expectLater(
+        fs.resolveLocalPath('../README.md'),
+        pathError('路径超出工作区'),
+      );
+    },
+  );
+
+  test('a single-file workspace resolves only its existing file', () async {
+    final file = File('${root.path}/README.md');
+    final single = IoWorkspaceFs(await IoWorkspaceFs.fromPath(file.path));
+    addTearDown(single.close);
+    expect(
+      await single.resolveLocalPath('README.md'),
+      await file.resolveSymbolicLinks(),
+    );
+    await expectLater(
+      single.resolveLocalPath('09 章/README.md'),
+      pathError('路径超出工作区'),
+    );
+    await file.delete();
+    await expectLater(single.resolveLocalPath('README.md'), pathError('文件不存在'));
+  });
+
+  test('GitHub workspaces never expose local cache paths', () async {
+    const location = GitHubLocation(owner: 'org', repo: 'book', ref: 'main');
+    final github = GitHubWorkspaceFs(location.toRecord());
+    addTearDown(github.close);
+    expect(github.supportsLocalPath, isFalse);
+    expect(await github.resolveLocalPath('README.md'), isNull);
+  });
+
+  test(
+    'reveal passes a raw path to storage and defaults a null result to false',
+    () async {
+      const channel = MethodChannel('com.eggplant.markdown/storage');
+      const path = '/book/09 章/README.md';
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final replies = <bool?>[true, false, null];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'revealInFileManager');
+        expect(call.arguments, path);
+        return replies.removeAt(0);
+      });
+      expect(await WorkspaceFs.revealInFileManager(path), isTrue);
+      expect(await WorkspaceFs.revealInFileManager(path), isFalse);
+      expect(await WorkspaceFs.revealInFileManager(path), isFalse);
+      expect(replies, isEmpty);
+    },
+  );
+
   test(
     'read-only IO excludes hidden branches and rejects escapes and symlinks',
     () async {
@@ -51,9 +128,19 @@ void main() {
         expect(await File('${root.path}/alias/outside.png').exists(), isTrue);
         expect(await fs.exists('alias/outside.png'), isFalse);
       } else {
+        await Link('${root.path}/alias').create(outside.path);
         await Link('${root.path}/alias.png').create(external.path);
         expect(await fs.exists('alias.png'), isFalse);
+        await expectLater(
+          fs.resolveLocalPath('alias.png'),
+          pathError('路径超出工作区'),
+        );
       }
+      await expectLater(fs.resolveLocalPath('alias'), pathError('路径超出工作区'));
+      await expectLater(
+        fs.resolveLocalPath('alias/outside.png'),
+        pathError('路径超出工作区'),
+      );
       expect(
         await fs.listMarkdownEntries(),
         unorderedEquals(['README.md', '09 章/README.md']),
@@ -172,6 +259,9 @@ void main() {
         name: 'book',
       );
       final saf = WorkspaceFs.forRecord(record);
+      expect(saf, isA<AndroidSafWorkspaceFs>());
+      expect(saf.supportsLocalPath, isFalse);
+      expect(await saf.resolveLocalPath('README.md'), isNull);
       messenger.setMockMethodCallHandler(channel, (call) async {
         expect(call.arguments['uri'], record.location);
         expect(call.arguments['folder'], isTrue);

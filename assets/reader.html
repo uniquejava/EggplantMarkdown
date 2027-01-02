@@ -745,6 +745,15 @@
         window.addEventListener(type, onScrollInput, { passive: true });
       }
       window.addEventListener('keydown', (event) => {
+        const key = (event.key || '').toLowerCase();
+        const isRefresh =
+          (event.key === 'F5' && !event.ctrlKey && !event.metaKey && !event.altKey) ||
+          (key === 'r' && !event.altKey && (event.ctrlKey !== event.metaKey));
+        if (isRefresh) {
+          event.preventDefault();
+          postToFlutter({ type: 'refresh' });
+          return;
+        }
         if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Space'].includes(event.key)) {
           onScrollInput();
         }

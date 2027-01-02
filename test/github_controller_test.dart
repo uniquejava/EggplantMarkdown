@@ -9,6 +9,8 @@ import 'package:eggplant_markdown/services/local_asset_server.dart';
 import 'package:eggplant_markdown/services/persistence_store.dart';
 import 'package:eggplant_markdown/services/workspace_fs.dart';
 import 'package:eggplant_markdown/state/reader_controller.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -35,12 +37,16 @@ void main() {
   late ReaderController reader;
   const url = 'https://github.com/org/book/tree/main/docs';
 
-  ReaderController controller({GitHubCache? cache}) {
+  ReaderController controller({
+    GitHubCache? cache,
+    Future<bool> Function(Uri)? launchExternalUrl,
+  }) {
     final reader = ReaderController(
       store,
       httpClient: server.client,
       tokenStore: tokens,
       gitHubCache: cache ?? GitHubCache.disabled(),
+      launchExternalUrl: launchExternalUrl,
     );
     addTearDown(reader.dispose);
     return reader;
@@ -59,6 +65,143 @@ void main() {
     tokens = MemoryGitHubTokenStore();
     reader = controller();
   });
+
+  group('GitHubLocation.webUrlFor', () {
+    const root = GitHubLocation(owner: 'org', repo: 'book', ref: 'main');
+    const subfolder = GitHubLocation(
+      owner: 'org',
+      repo: 'book',
+      ref: 'feature/x',
+      path: 'docs/第 1 章',
+    );
+    const single = GitHubLocation(
+      owner: 'org',
+      repo: 'book',
+      ref: 'feature/x',
+      path: 'docs/day 1.md',
+      isFile: true,
+    );
+
+    test('repository nodes use blob for files and tree for folders', () {
+      expect(
+        root.webUrlFor('docs/intro.md'),
+        'https://github.com/org/book/blob/main/docs/intro.md',
+      );
+      expect(root.webUrlFor('docs', isDirectory: true), url);
+    });
+
+    test(
+      'subfolder URLs preserve branch slashes and encode path segments once',
+      () {
+        const prefix = 'feature/x/docs/%E7%AC%AC%201%20%E7%AB%A0';
+        expect(
+          subfolder.webUrlFor('notes/中 #1.md'),
+          'https://github.com/org/book/blob/$prefix/notes/%E4%B8%AD%20%231.md',
+        );
+        expect(
+          subfolder.webUrlFor('notes/a b', isDirectory: true),
+          'https://github.com/org/book/tree/$prefix/notes/a%20b',
+        );
+      },
+    );
+
+    test('a single file uses the workspace URL without repeating its name', () {
+      expect(single.webUrlFor('day 1.md'), single.webUrl);
+      expect(
+        single.webUrl,
+        'https://github.com/org/book/blob/feature/x/docs/day%201.md',
+      );
+    });
+
+    test('unsafe paths are rejected before the single-file shortcut', () {
+      for (final location in [root, subfolder, single]) {
+        for (final path in ['', '/absolute', '../outside', 'a//b', r'a\b']) {
+          expect(() => location.webUrlFor(path), throwsArgumentError);
+        }
+      }
+    });
+  });
+
+  test(
+    'GitHub nodes open and copy web URLs without fetching content',
+    () async {
+      final previous = debugDefaultTargetPlatformOverride;
+      addTearDown(() => debugDefaultTargetPlatformOverride = previous);
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      final opened = <Uri>[];
+      final local = controller(
+        launchExternalUrl: (uri) async {
+          opened.add(uri);
+          return true;
+        },
+      );
+      await local.openGitHub('org/book');
+      final docs = local.tree.singleWhere((node) => node.relPath == 'docs');
+      final article = docs.children.singleWhere(
+        (node) => node.relPath == 'docs/day 1.markdown',
+      );
+      const fileUrl =
+          'https://github.com/org/book/blob/main/docs/day%201.markdown';
+      final copied = <String>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        expect(call.method, 'Clipboard.setData');
+        copied.add(call.arguments['text'] as String);
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+      server.requests.clear();
+      expect(local.canRevealInFileManager, isFalse);
+      expect(local.canCopyLocalPath, isFalse);
+      expect(await local.revealNodeInFileManager(article), isFalse);
+      expect(await local.copyNodeLocalPath(article), isFalse);
+      expect(local.gitHubWebUrlFor(docs), url);
+      expect(local.gitHubWebUrlFor(article), fileUrl);
+      expect(await local.openNodeOnGitHub(docs), isTrue);
+      expect(await local.openNodeOnGitHub(article), isTrue);
+      await local.openLink('https://example.org/page');
+      expect(await local.copyNodeGitHubUrl(article), isTrue);
+      expect(local.message, '已复制 GitHub 链接');
+      await local.copyNodeRelativePath(article);
+      expect(local.message, '已复制相对路径');
+      expect(server.requests, isEmpty);
+      await local.home();
+      expect(local.gitHubWebUrlFor(docs), isNull);
+      expect(await local.openNodeOnGitHub(docs), isFalse);
+      expect(await local.copyNodeGitHubUrl(docs), isFalse);
+      expect(opened.map((uri) => uri.toString()), [
+        url,
+        fileUrl,
+        'https://example.org/page',
+      ]);
+      expect(copied, [fileUrl, 'docs/day 1.markdown']);
+    },
+  );
+
+  test(
+    'GitHub launch failures report the URL for false and thrown errors',
+    () async {
+      var shouldThrow = false;
+      final local = controller(
+        launchExternalUrl: (_) async {
+          if (shouldThrow) throw PlatformException(code: 'launch');
+          return false;
+        },
+      );
+      await local.openGitHub(url);
+      final node = local.tree.firstWhere((node) => node.relPath == 'README.md');
+      const error = '无法打开：https://github.com/org/book/blob/main/docs/README.md';
+      expect(await local.openNodeOnGitHub(node), isFalse);
+      expect(local.message, error);
+      local.dismissStatus();
+      shouldThrow = true;
+      expect(await local.openNodeOnGitHub(node), isFalse);
+      expect(local.message, error);
+    },
+  );
 
   test(
     'root open uses the default branch once and resume stays offline',
@@ -672,4 +815,43 @@ void main() {
     expect(local.message, '无法连接 GitHub，请检查网络');
     expect(local.title, 'Day 1');
   });
+
+  test(
+    'GitHub node copy handles clipboard failures and late launch failures are discarded after switching workspaces',
+    () async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          throw PlatformException(code: 'clipboard_error');
+        }
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+
+      final launchCompleter = Completer<bool>();
+      final local = ReaderController(
+        store,
+        httpClient: server.client,
+        tokenStore: tokens,
+        gitHubCache: GitHubCache.disabled(),
+        launchExternalUrl: (_) => launchCompleter.future,
+      );
+      addTearDown(local.dispose);
+
+      await local.openGitHub('org/book');
+      final node = local.tree.first;
+      expect(await local.copyNodeGitHubUrl(node), isFalse);
+      expect(local.message, '复制失败，请重试');
+
+      local.dismissStatus();
+      final openFuture = local.openNodeOnGitHub(node);
+      await local.home();
+      launchCompleter.complete(false);
+      expect(await openFuture, isFalse);
+      expect(local.message, isNull);
+    },
+  );
 }

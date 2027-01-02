@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -28,10 +30,13 @@ class _DirectoryPanelState extends State<DirectoryPanel> {
   late final _input = TextEditingController(text: reader.query);
   final _collapsed = <String>{};
   final _list = ScrollController();
+  final _menuHandle = ReaderContextMenuHandle();
   String? _selectedPath;
+  String? _contextPath;
 
   @override
   void dispose() {
+    _menuHandle.dismiss();
     _input.dispose();
     _list.dispose();
     super.dispose();
@@ -40,6 +45,11 @@ class _DirectoryPanelState extends State<DirectoryPanel> {
   void _clear() {
     _input.clear();
     reader.filter('');
+  }
+
+  void _refresh() {
+    widget.close?.call();
+    unawaited(reader.refreshWorkspace());
   }
 
   Iterable<(DocumentNode, int)> _visible(
@@ -85,6 +95,107 @@ class _DirectoryPanelState extends State<DirectoryPanel> {
     );
   }
 
+  Future<void> _showNodeMenu(DocumentNode node, Offset globalPosition) async {
+    final entries = <ReaderContextMenuEntry>[];
+    if (reader.canRevealInFileManager) {
+      entries.add(
+        ReaderContextMenuAction(
+          icon: LucideIcons.folderOpen,
+          label: Theme.of(context).platform == TargetPlatform.windows
+              ? '在文件资源管理器中显示'
+              : '在访达中显示',
+          onSelected: () {
+            widget.close?.call();
+            unawaited(reader.revealNodeInFileManager(node));
+          },
+        ),
+      );
+    }
+    if (reader.canCopyLocalPath) {
+      entries.add(
+        ReaderContextMenuAction(
+          icon: LucideIcons.copy,
+          label: '复制路径',
+          onSelected: () {
+            widget.close?.call();
+            unawaited(reader.copyNodeLocalPath(node));
+          },
+        ),
+      );
+    }
+    if (reader.isGitHub) {
+      entries.add(
+        ReaderContextMenuAction(
+          icon: LucideIcons.externalLink,
+          label: '在 GitHub 中打开',
+          onSelected: () {
+            widget.close?.call();
+            unawaited(reader.openNodeOnGitHub(node));
+          },
+        ),
+      );
+      entries.add(
+        ReaderContextMenuAction(
+          icon: LucideIcons.link,
+          label: '复制 GitHub 链接',
+          onSelected: () {
+            widget.close?.call();
+            unawaited(reader.copyNodeGitHubUrl(node));
+          },
+        ),
+      );
+    }
+    entries.add(
+      ReaderContextMenuAction(
+        icon: LucideIcons.fileCode,
+        label: '复制相对路径',
+        onSelected: () {
+          widget.close?.call();
+          unawaited(reader.copyNodeRelativePath(node));
+        },
+      ),
+    );
+    entries.add(const ReaderContextMenuDivider());
+    entries.add(
+      ReaderContextMenuAction(
+        icon: LucideIcons.refreshCw,
+        label: '刷新',
+        enabled: !reader.busy,
+        onSelected: _refresh,
+      ),
+    );
+
+    setState(() => _contextPath = node.relPath);
+    try {
+      await showReaderContextMenu(
+        context,
+        globalPosition: globalPosition,
+        entries: entries,
+        handle: _menuHandle,
+      );
+    } finally {
+      if (mounted && _contextPath == node.relPath) {
+        setState(() => _contextPath = null);
+      }
+    }
+  }
+
+  Future<void> _showPanelMenu(Offset globalPosition) async {
+    await showReaderContextMenu(
+      context,
+      globalPosition: globalPosition,
+      entries: [
+        ReaderContextMenuAction(
+          icon: LucideIcons.refreshCw,
+          label: '刷新',
+          enabled: !reader.busy,
+          onSelected: _refresh,
+        ),
+      ],
+      handle: _menuHandle,
+    );
+  }
+
   Widget _row(DocumentNode node, int depth) {
     final c = context.readerColors;
     final selected = node.relPath == reader.relPath;
@@ -96,6 +207,12 @@ class _DirectoryPanelState extends State<DirectoryPanel> {
     return ReaderRow(
       key: ValueKey('${reader.workspace!.location}:${node.relPath}'),
       selected: selected,
+      contextActive: _contextPath == node.relPath,
+      onSecondaryTapUp: (details) =>
+          unawaited(_showNodeMenu(node, details.globalPosition)),
+      onLongPressStart: context.touch
+          ? (details) => unawaited(_showNodeMenu(node, details.globalPosition))
+          : null,
       onTap: () {
         if (node.isDirectory) {
           setState(() {
@@ -219,6 +336,11 @@ class _DirectoryPanelState extends State<DirectoryPanel> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                ReaderButton(
+                  LucideIcons.refreshCw,
+                  '刷新',
+                  reader.busy ? null : _refresh,
+                ),
                 ReaderButton(LucideIcons.folderSync, '切换工作区', () {
                   widget.close?.call();
                   reader.home();
@@ -322,36 +444,41 @@ class _DirectoryPanelState extends State<DirectoryPanel> {
             ),
           ),
           Expanded(
-            child: items.isEmpty
-                ? Center(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '没有匹配的文档',
-                            style: uiText(c.textSecondary, size: 13),
-                          ),
-                          ShadButton.ghost(
-                            onPressed: _clear,
-                            height: 48,
-                            foregroundColor: c.accent,
-                            child: const Text('清除筛选'),
-                          ),
-                        ],
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onSecondaryTapUp: (details) =>
+                  unawaited(_showPanelMenu(details.globalPosition)),
+              child: items.isEmpty
+                  ? Center(
+                      child: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              '没有匹配的文档',
+                              style: uiText(c.textSecondary, size: 13),
+                            ),
+                            ShadButton.ghost(
+                              onPressed: _clear,
+                              height: 48,
+                              foregroundColor: c.accent,
+                              child: const Text('清除筛选'),
+                            ),
+                          ],
+                        ),
                       ),
+                    )
+                  : ListView.builder(
+                      controller: _list,
+                      itemExtent: extent,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      itemCount: items.length,
+                      itemBuilder: (_, i) => _row(items[i].$1, items[i].$2),
                     ),
-                  )
-                : ListView.builder(
-                    controller: _list,
-                    itemExtent: extent,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    itemCount: items.length,
-                    itemBuilder: (_, i) => _row(items[i].$1, items[i].$2),
-                  ),
+            ),
           ),
         ],
       ),

@@ -56,6 +56,17 @@ abstract class WorkspaceFs {
     return WorkspaceRecord(kind: kind, location: path, name: p.basename(path));
   }
 
+  static Future<bool> revealInFileManager(String path) async {
+    final result = await _storage.invokeMethod<bool>(
+      'revealInFileManager',
+      path,
+    );
+    return result ?? false;
+  }
+
+  bool get supportsLocalPath => false;
+  Future<String?> resolveLocalPath(String relPath) async => null;
+
   Future<List<String>> listMarkdownEntries();
   Future<String> readTextFile(String relPath);
   Future<Uint8List> readBytes(String relPath);
@@ -110,6 +121,34 @@ class IoWorkspaceFs extends WorkspaceFs {
     if (path == null) return;
     _scopedPath = null;
     await _storage.invokeMethod<void>('releaseBookmark', path);
+  }
+
+  @override
+  bool get supportsLocalPath => true;
+
+  @override
+  Future<String?> resolveLocalPath(String relPath) async {
+    checkPath(relPath);
+    final root = await _root;
+    if (!record.isFolder) {
+      if (!await File(root).exists()) {
+        throw FileSystemException('文件不存在', relPath);
+      }
+      return root;
+    }
+
+    final target = p.joinAll([root, ...relPath.split('/')]);
+    final type = await FileSystemEntity.type(target, followLinks: true);
+    if (type == FileSystemEntityType.notFound) {
+      throw FileSystemException('文件或文件夹不存在', relPath);
+    }
+    final resolved = type == FileSystemEntityType.directory
+        ? await Directory(target).resolveSymbolicLinks()
+        : await File(target).resolveSymbolicLinks();
+    if (!p.isWithin(root, resolved)) {
+      throw FileSystemException('路径超出工作区', relPath);
+    }
+    return resolved;
   }
 
   Future<File> _file(String path) async {

@@ -5,7 +5,9 @@ import 'package:eggplant_markdown/services/github_cache.dart';
 import 'package:eggplant_markdown/services/github_errors.dart';
 import 'package:eggplant_markdown/services/persistence_store.dart';
 import 'package:eggplant_markdown/state/reader_controller.dart';
+import 'package:eggplant_markdown/ui/widgets/directory_panel.dart';
 import 'package:eggplant_markdown/ui/widgets/reader_controls.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +22,8 @@ Future<(ReaderController, FakeGitHub)> mountHome(
   Size size, {
   bool private = false,
   String? clipboard,
+  Future<bool> Function(Uri url)? launchExternalUrl,
+  ValueChanged<String?>? onClipboardSet,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -27,9 +31,21 @@ Future<(ReaderController, FakeGitHub)> mountHome(
   addTearDown(tester.view.resetDevicePixelRatio);
   tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
     SystemChannels.platform,
-    (call) async => call.method == 'Clipboard.getData' && clipboard != null
-        ? {'text': clipboard}
-        : null,
+    (call) async {
+      if (call.method == 'Clipboard.getData' && clipboard != null) {
+        return {'text': clipboard};
+      }
+      if (call.method == 'Clipboard.setData') {
+        onClipboardSet?.call((call.arguments as Map)['text'] as String?);
+      }
+      return null;
+    },
+  );
+  addTearDown(
+    () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      null,
+    ),
   );
   SharedPreferences.setMockInitialValues({});
   final server = FakeGitHub()..private = private;
@@ -38,6 +54,7 @@ Future<(ReaderController, FakeGitHub)> mountHome(
     httpClient: server.client,
     tokenStore: MemoryGitHubTokenStore(),
     gitHubCache: GitHubCache.disabled(),
+    launchExternalUrl: launchExternalUrl,
   );
   addTearDown(reader.dispose);
   await tester.pumpWidget(
@@ -372,4 +389,71 @@ void main() {
       findsOneWidget,
     );
   });
+
+  testWidgets(
+    'GitHub directory right-click menu opens and copies GitHub URLs without Finder',
+    (tester) async {
+      final launched = <Uri>[];
+      String? copied;
+      final (reader, _) = await mountHome(
+        tester,
+        const Size(1240, 820),
+        launchExternalUrl: (uri) async {
+          launched.add(uri);
+          return true;
+        },
+        onClipboardSet: (value) => copied = value,
+      );
+      await reader.openGitHub('org/book');
+      await tester.pumpAndSettle();
+
+      Future<void> rightClick(Finder target) async {
+        final gesture = await tester.startGesture(
+          tester.getCenter(target),
+          kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryMouseButton,
+        );
+        await gesture.up();
+        await tester.pumpAndSettle();
+      }
+
+      final folderItem = find.descendant(
+        of: find.byType(DirectoryPanel),
+        matching: find.text('docs'),
+      );
+      await rightClick(folderItem);
+      expect(find.text('在 GitHub 中打开'), findsOneWidget);
+      expect(find.text('复制 GitHub 链接'), findsOneWidget);
+      expect(find.text('复制相对路径'), findsOneWidget);
+      expect(find.text('在访达中显示'), findsNothing);
+      expect(find.text('在文件资源管理器中显示'), findsNothing);
+      expect(find.text('复制路径'), findsNothing);
+      expect(find.text('标记为已读'), findsNothing);
+
+      await tester.tap(find.text('在 GitHub 中打开'));
+      await tester.pumpAndSettle();
+      expect(
+        launched.single.toString(),
+        'https://github.com/org/book/tree/main/docs',
+      );
+
+      final fileItem = find.descendant(
+        of: find.byType(DirectoryPanel),
+        matching: find.text('Day 1'),
+      );
+      await rightClick(fileItem);
+      expect(find.text('标记为已读'), findsNothing);
+      expect(find.text('取消已读'), findsNothing);
+      expect(find.text('刷新'), findsOneWidget);
+      await tester.tap(find.text('复制 GitHub 链接'));
+      await tester.pumpAndSettle();
+      expect(
+        copied,
+        'https://github.com/org/book/blob/main/docs/day%201.markdown',
+      );
+      expect(reader.message, '已复制 GitHub 链接');
+      reader.dismissStatus();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
 }

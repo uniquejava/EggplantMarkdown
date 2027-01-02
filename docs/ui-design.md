@@ -135,13 +135,18 @@ Windows 首次启动或没有有效窗口记录时，以鼠标所在显示器的
 
 ### 3. 目录抽屉 / 左侧栏（DirectoryPanel）
 - **顶部区域**：
-  - 当前工作区名称（如 `learn-blood`）+ 右侧「切换 / 打开」图标按钮（`LucideIcons.folderSync`）。
+  - 当前工作区名称（如 `learn-blood`）+ 右侧「刷新」（`LucideIcons.refreshCw`）与「切换工作区」（`LucideIcons.folderSync`）图标按钮。
   - 轻量过滤框（`34dp` 高，内嵌 `LucideIcons.search` + 清空按钮），输入即实时过滤树节点并高亮匹配。
 - **节点样式**：
-  - 高度 `38dp`（手机 `44dp`），圆角 `8px`，水平内边距 `10px`。
+  - 高度 `38dp`（手机 `48dp`），圆角 `8px`，水平内边距 `10px`。
   - **合并后的单章节点**（如 `09-injection/README.md`）：若一级标题含前置编号（如 `09 · 给同一本书换运费`），整体以清晰主文字展示；常规目录若为文件夹嵌套则左侧展示 `LucideIcons.chevronRight` 旋转折叠箭头。
   - **选中态**：背景 `selectedBg`，左侧 `2.5px` 圆角竖条（`accent`），文字 `textPrimary` + `w600`。
   - **空过滤结果**：温和居中提示「没有匹配的文档」+ 清除筛选按钮。
+- **上下文菜单（`ReaderContextMenu`）**：
+  - 桌面端右键节点或目录空白区、触控端长按节点弹出；浮层采用 `surfaceElevated` + `1px border` + `12px` 圆角，支持方向键、`Enter`、`Esc` 操作，断点尺寸变化导致侧栏卸载时自动收起。
+  - 桌面端菜单项高 `32dp`（字号 `13px`），触控端菜单项高 `48dp`（字号 `14px`），满足最小 `48×48dp` 触控热区要求。
+  - 本地桌面项提供「在访达中显示 / 在文件资源管理器中显示」「复制路径」「复制相对路径」及分隔线下的「刷新」；GitHub 项提供「在 GitHub 中打开」「复制 GitHub 链接」「复制相对路径」与「刷新」；目录空白区右键仅展示「刷新」。
+  - 手机/平板抽屉模式下执行复制、跳转外部或刷新前先收起抽屉，确保底部状态提示与失败重试按钮可见。
 
 ### 4. 本文大纲（OutlinePanel / OutlineSheet）
 - 顶部标题「本文大纲」+ 当前章节名副标题（手机 Bottom Sheet 顶部带拖拽指示条）。
@@ -219,3 +224,4 @@ Windows 首次启动或没有有效窗口记录时，以鼠标所在显示器的
   - `onFindResult({ current, total })`
   - `onReadingStateChanged(state)`（防抖回传持久化）
   - `onCopyText(text)`（由 Flutter 原生剪贴板兜底，确保移动/桌面 WebView 复制 100% 可靠）
+  - `refresh`（WebView 聚焦时拦截 `F5`、`Ctrl+R`、`Cmd+R`，阻止内置重载并交由 Flutter 执行工作区刷新）

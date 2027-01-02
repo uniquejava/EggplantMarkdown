@@ -1,15 +1,28 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:eggplant_markdown/domain/document_tree_builder.dart';
 import 'package:eggplant_markdown/domain/models.dart';
 import 'package:eggplant_markdown/services/persistence_store.dart';
 import 'package:eggplant_markdown/services/workspace_fs.dart';
 import 'package:eggplant_markdown/state/reader_controller.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'workspace_fixture.dart';
+
+class _PendingWorkspace extends MemoryWorkspace {
+  final path = Completer<String?>();
+
+  @override
+  bool get supportsLocalPath => true;
+
+  @override
+  Future<String?> resolveLocalPath(String relPath) => path.future;
+}
 
 class _Bridge implements ReaderBridge {
   ReadingState? state;
@@ -37,6 +50,185 @@ void main() {
     reader = ReaderController(store, openFs: (_) => fs)..bridge = bridge;
   });
   tearDown(() => reader.dispose());
+
+  group('local sidebar actions', () {
+    late File file;
+    late Directory directory;
+    late DocumentNode folder, article;
+    late ReaderController local;
+    late Future<bool> Function(String) reveal;
+    late List<String> revealed, copied;
+
+    setUp(() async {
+      final previous = debugDefaultTargetPlatformOverride;
+      addTearDown(() => debugDefaultTargetPlatformOverride = previous);
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      final root = await Directory.systemTemp.createTemp('reader_menu_');
+      addTearDown(() => root.delete(recursive: true));
+      directory = await Directory(p.join(root.path, '第 1 章')).create();
+      file = await File(p.join(directory.path, 'intro.md'))
+          .writeAsString('# Intro');
+      revealed = [];
+      copied = [];
+      reveal = (_) async => true;
+      local = ReaderController(
+        store,
+        revealFile: (path) {
+          revealed.add(path);
+          return reveal(path);
+        },
+      );
+      addTearDown(local.dispose);
+      await local.openWorkspace(await IoWorkspaceFs.fromPath(root.path));
+      folder = local.tree.single;
+      article = folder.children.single;
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        expect(call.method, 'Clipboard.setData');
+        copied.add(call.arguments['text'] as String);
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+    });
+
+    for (final (platform, error) in [
+      (TargetPlatform.macOS, '无法在访达中显示，文件可能已被移动或删除'),
+      (TargetPlatform.windows, '无法在文件资源管理器中显示，文件可能已被移动或删除'),
+    ]) {
+      test(
+        '$platform reveals files and directories by canonical path',
+        () async {
+          debugDefaultTargetPlatformOverride = platform;
+          expect(local.canRevealInFileManager, isTrue);
+          expect(local.canCopyLocalPath, isTrue);
+          expect(await local.revealNodeInFileManager(article), isTrue);
+          expect(await local.revealNodeInFileManager(folder), isTrue);
+          expect(revealed, [
+            await file.resolveSymbolicLinks(),
+            await directory.resolveSymbolicLinks(),
+          ]);
+          expect(local.message, isNull);
+        },
+      );
+
+      test('$platform reports native failures and missing files', () async {
+        debugDefaultTargetPlatformOverride = platform;
+        reveal = (_) async => false;
+        expect(await local.revealNodeInFileManager(folder), isFalse);
+        expect(local.message, error);
+        for (final failure in [
+          PlatformException(code: 'reveal'),
+          MissingPluginException(),
+        ]) {
+          local.dismissStatus();
+          reveal = (_) async => throw failure;
+          expect(await local.revealNodeInFileManager(article), isFalse);
+          expect(local.message, error);
+        }
+        local.dismissStatus();
+        revealed.clear();
+        await file.delete();
+        expect(await local.revealNodeInFileManager(article), isFalse);
+        expect(local.message, error);
+        expect(revealed, isEmpty);
+      });
+    }
+
+    test('Android can copy IO paths but cannot reveal them', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      expect(local.canRevealInFileManager, isFalse);
+      expect(local.canCopyLocalPath, isTrue);
+      expect(await local.revealNodeInFileManager(article), isFalse);
+      expect(revealed, isEmpty);
+      expect(await local.copyNodeLocalPath(article), isTrue);
+      expect(copied, [await file.resolveSymbolicLinks()]);
+    });
+
+    test('copy uses canonical paths or the original relative path', () async {
+      expect(await local.copyNodeLocalPath(folder), isTrue);
+      expect(local.message, '已复制路径');
+      await local.copyNodeRelativePath(article);
+      expect(local.message, '已复制相对路径');
+      await file.delete();
+      expect(await local.copyNodeLocalPath(article), isFalse);
+      expect(local.message, '无法获取本地路径，文件可能已被移动或删除');
+      expect(copied, [
+        await directory.resolveSymbolicLinks(),
+        '第 1 章/intro.md',
+      ]);
+    });
+
+    test(
+      'home disables actions even with a previously selected node',
+      () async {
+        expect(local.gitHubWebUrlFor(article), isNull);
+        await local.home();
+        expect(local.canCopyLocalPath, isFalse);
+        expect(local.canRevealInFileManager, isFalse);
+        expect(await local.revealNodeInFileManager(article), isFalse);
+        expect(await local.copyNodeLocalPath(article), isFalse);
+        await local.copyNodeRelativePath(article);
+        expect(copied, isEmpty);
+        expect(revealed, isEmpty);
+        expect(local.message, isNull);
+      },
+    );
+
+    test('a clipboard error reports copy failure', () async {
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        throw PlatformException(code: 'clipboard');
+      });
+      expect(await local.copyNodeLocalPath(article), isFalse);
+      expect(local.message, '复制失败，请重试');
+      expect(await local.copyNodeRelativePath(article), isFalse);
+      expect(local.message, '复制失败，请重试');
+    });
+
+    test('a late reveal failure does not replace the next status', () async {
+      final started = Completer<void>();
+      final result = Completer<bool>();
+      reveal = (_) {
+        started.complete();
+        return result.future;
+      };
+      final showing = local.revealNodeInFileManager(article);
+      await started.future;
+      await local.home();
+      local.status('已返回主页');
+      result.complete(false);
+      expect(await showing, isFalse);
+      expect(local.message, '已返回主页');
+    });
+
+    test('pending paths are discarded when the workspace closes', () async {
+      final pending = _PendingWorkspace();
+      final other = ReaderController(
+        store,
+        openFs: (_) => pending,
+        revealFile: (path) async {
+          revealed.add(path);
+          return true;
+        },
+      );
+      addTearDown(other.dispose);
+      await other.openWorkspace(tutorial);
+      final node = other.tree.first;
+      final showing = other.revealNodeInFileManager(node);
+      final copying = other.copyNodeLocalPath(node);
+      await other.home();
+      pending.path.complete('/old/README.md');
+      expect(await showing, isFalse);
+      expect(await copying, isFalse);
+      expect(revealed, isEmpty);
+      expect(copied, isEmpty);
+      expect(other.message, isNull);
+    });
+  });
 
   test(
     'invalid UTF-8 keeps a filename in the index and only errors on open',
@@ -607,5 +799,122 @@ void main() {
     await reader.openWorkspace(tutorial);
     expect(reader.atHome, isTrue);
     expect(reader.actionLabel, '换个文件夹');
+  });
+
+  test('clipboard errors in copyNodeRelativePath report failure cleanly', () async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        throw PlatformException(code: 'clipboard_error');
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    await reader.openWorkspace(tutorial);
+    final node = reader.tree.first;
+    expect(await reader.copyNodeRelativePath(node), isFalse);
+    expect(reader.message, '复制失败，请重试');
+  });
+
+  test('refreshWorkspace discovers added local files and reloads current content', () async {
+    await reader.openWorkspace(tutorial);
+    reader.filter('download');
+    bridge.state = ReadingState(blockIndex: 3, scrollRatio: .35);
+    final before = reader.revision;
+
+    fs.files['08-download/new-note.md'] = '# 新增笔记';
+    fs.files['README.md'] = '# 更新后的首页\n\n新内容';
+    fs.modified++;
+
+    await reader.refreshWorkspace();
+
+    expect(reader.revision, greaterThan(before));
+    expect(reader.relPath, 'README.md');
+    expect(reader.title, '更新后的首页');
+    expect(reader.content, '# 更新后的首页\n\n新内容');
+    expect(reader.query, 'download');
+    expect(reader.history.current!.state!.blockIndex, 3);
+    expect(
+      documents(reader.tree).map((node) => node.relPath),
+      contains('08-download/new-note.md'),
+    );
+    expect(reader.message, '已刷新目录和文档');
+  });
+
+  test('refreshWorkspace falls back cleanly when current local file is removed', () async {
+    await reader.openWorkspace(tutorial);
+    fs.files.remove('README.md');
+
+    await reader.refreshWorkspace();
+
+    expect(reader.relPath, '08-download/README.md');
+    expect(reader.message, '已刷新目录和文档');
+  });
+
+  test('refreshWorkspace reloads a single local file', () async {
+    final single = const WorkspaceRecord(
+      kind: WorkspaceKind.file,
+      location: '/books/note.md',
+      name: 'note.md',
+    );
+    final singleFs = MemoryWorkspace(single)
+      ..files.clear()
+      ..files['note.md'] = '# 初版';
+    final local = ReaderController(
+      await PersistenceStore.open(),
+      openFs: (_) => singleFs,
+    );
+    addTearDown(local.dispose);
+
+    await local.openWorkspace(single);
+    expect(local.title, '初版');
+
+    singleFs.files['note.md'] = '# 修订版';
+    singleFs.modified++;
+    await local.refreshWorkspace();
+
+    expect(local.title, '修订版');
+    expect(local.content, '# 修订版');
+    expect(local.message, '已刷新文档');
+  });
+
+  test('refreshWorkspace preserves readable unindexed markdown document and history', () async {
+    fs.files['.github/CONTRIBUTING.md'] = '# 贡献指南';
+    await reader.openWorkspace(tutorial);
+    await reader.openLink('.github/CONTRIBUTING.md');
+    expect(reader.relPath, '.github/CONTRIBUTING.md');
+    expect(reader.history.canGoBack, isTrue);
+
+    fs.files['.github/CONTRIBUTING.md'] = '# 贡献指南（已更新）';
+    fs.files['08-download/extra.md'] = '# 补充文档';
+    await reader.refreshWorkspace();
+
+    expect(reader.relPath, '.github/CONTRIBUTING.md');
+    expect(reader.title, '贡献指南（已更新）');
+    expect(reader.content, '# 贡献指南（已更新）');
+    expect(reader.history.canGoBack, isTrue);
+    expect(
+      documents(reader.tree).map((node) => node.relPath),
+      contains('08-download/extra.md'),
+    );
+  });
+
+  test('WebView refresh message triggers workspace refresh', () async {
+    await reader.openWorkspace(tutorial);
+    fs.files['08-download/from-webview.md'] = '# 来自 WebView 快捷键';
+    fs.files['README.md'] = '# 快捷键刷新后';
+
+    reader.handleMessage({'type': 'refresh', 'revision': reader.revision});
+    await Future<void>.delayed(Duration.zero);
+
+    expect(reader.title, '快捷键刷新后');
+    expect(
+      documents(reader.tree).map((node) => node.relPath),
+      contains('08-download/from-webview.md'),
+    );
   });
 }

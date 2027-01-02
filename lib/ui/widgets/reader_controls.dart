@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -135,14 +136,19 @@ class ReaderRow extends StatefulWidget {
     super.key,
     required this.child,
     required this.onTap,
+    this.onSecondaryTapUp,
+    this.onLongPressStart,
     this.selected = false,
+    this.contextActive = false,
     this.background,
     this.outlined = false,
     this.indicator = 2.5,
   });
   final Widget child;
   final VoidCallback onTap;
-  final bool selected, outlined;
+  final GestureTapUpCallback? onSecondaryTapUp;
+  final GestureLongPressStartCallback? onLongPressStart;
+  final bool selected, contextActive, outlined;
   final Color? background;
   final double indicator;
 
@@ -155,6 +161,7 @@ class _ReaderRowState extends State<ReaderRow> {
   @override
   Widget build(BuildContext context) {
     final c = context.readerColors;
+    final highlighted = widget.contextActive || hovered || pressed;
     return Semantics(
       button: true,
       selected: widget.selected,
@@ -182,18 +189,26 @@ class _ReaderRowState extends State<ReaderRow> {
             onTapDown: (_) => setState(() => pressed = true),
             onTapUp: (_) => setState(() => pressed = false),
             onTapCancel: () => setState(() => pressed = false),
+            onSecondaryTapUp: widget.onSecondaryTapUp,
+            onLongPressStart: widget.onLongPressStart,
             child: Container(
               decoration: BoxDecoration(
                 color: widget.selected
                     ? c.selectedBg
-                    : hovered || pressed
+                    : highlighted
                     ? c.hoverBg
                     : widget.background,
                 borderRadius: BorderRadius.circular(
                   widget.outlined ? ReaderRadii.card : ReaderRadii.control,
                 ),
-                border: focused || widget.outlined
-                    ? Border.all(color: focused ? c.accent : c.border)
+                border: focused || widget.contextActive || widget.outlined
+                    ? Border.all(
+                        color: focused
+                            ? c.accent
+                            : widget.contextActive
+                            ? c.accentBorder
+                            : c.border,
+                      )
                     : null,
               ),
               child: Stack(
@@ -209,6 +224,389 @@ class _ReaderRowState extends State<ReaderRow> {
                         borderRadius: BorderRadius.circular(ReaderRadii.pill),
                       ),
                     ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+sealed class ReaderContextMenuEntry {
+  const ReaderContextMenuEntry();
+}
+
+final class ReaderContextMenuAction extends ReaderContextMenuEntry {
+  const ReaderContextMenuAction({
+    required this.icon,
+    required this.label,
+    required this.onSelected,
+    this.enabled = true,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onSelected;
+  final bool enabled;
+}
+
+final class ReaderContextMenuDivider extends ReaderContextMenuEntry {
+  const ReaderContextMenuDivider();
+}
+
+class ReaderContextMenuHandle {
+  NavigatorState? _navigator;
+  PopupRoute<VoidCallback?>? _route;
+
+  void dismiss() {
+    final route = _route;
+    final navigator = _navigator;
+    _route = null;
+    _navigator = null;
+    if (route == null || navigator == null || !route.isActive) return;
+    void remove() {
+      if (route.isActive && navigator.mounted) {
+        navigator.removeRoute(route);
+      }
+    }
+
+    if (WidgetsBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => remove());
+    } else {
+      remove();
+    }
+  }
+}
+
+Future<void> showReaderContextMenu(
+  BuildContext context, {
+  required Offset globalPosition,
+  required List<ReaderContextMenuEntry> entries,
+  ReaderContextMenuHandle? handle,
+}) async {
+  if (entries.isEmpty) return;
+  final reduceMotion = MediaQuery.disableAnimationsOf(context);
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final route = _ReaderContextMenuRoute(
+    globalPosition: globalPosition,
+    entries: entries,
+    reduceMotion: reduceMotion,
+  );
+  handle?.dismiss();
+  handle?._navigator = navigator;
+  handle?._route = route;
+  final VoidCallback? selected;
+  try {
+    selected = await navigator.push<VoidCallback?>(route);
+  } finally {
+    if (handle != null && identical(handle._route, route)) {
+      handle._route = null;
+      handle._navigator = null;
+    }
+  }
+  if (!context.mounted) return;
+  selected?.call();
+}
+
+class _ReaderContextMenuRoute extends PopupRoute<VoidCallback?> {
+  _ReaderContextMenuRoute({
+    required this.globalPosition,
+    required this.entries,
+    required this.reduceMotion,
+  });
+
+  final Offset globalPosition;
+  final List<ReaderContextMenuEntry> entries;
+  final bool reduceMotion;
+
+  @override
+  Color? get barrierColor => Colors.transparent;
+
+  @override
+  bool get barrierDismissible => true;
+
+  @override
+  String get barrierLabel => '关闭菜单';
+
+  @override
+  Duration get transitionDuration =>
+      reduceMotion ? Duration.zero : const Duration(milliseconds: 110);
+
+  @override
+  Duration get reverseTransitionDuration =>
+      reduceMotion ? Duration.zero : const Duration(milliseconds: 70);
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    return MediaQuery.removePadding(
+      context: context,
+      removeTop: true,
+      removeBottom: true,
+      removeLeft: true,
+      removeRight: true,
+      child: FocusScope(
+        autofocus: true,
+        child: Builder(
+          builder: (scopeContext) => CallbackShortcuts(
+            bindings: {
+              const SingleActivator(LogicalKeyboardKey.escape): () =>
+                  Navigator.of(scopeContext).pop(),
+              const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
+                  FocusScope.of(scopeContext).nextFocus(),
+              const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
+                  FocusScope.of(scopeContext).previousFocus(),
+            },
+            child: Focus(
+              autofocus: true,
+              skipTraversal: true,
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onSecondaryTapDown: (_) =>
+                          Navigator.of(scopeContext).pop(),
+                    ),
+                  ),
+                  CustomSingleChildLayout(
+                    delegate: _ContextMenuPositionDelegate(
+                      position: globalPosition,
+                      margin: 8,
+                    ),
+                    child: _ReaderContextMenuSurface(
+                      entries: entries,
+                      onSelect: (action) =>
+                          Navigator.of(scopeContext).pop(action),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget buildTransitions(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (reduceMotion) return child;
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeIn,
+    );
+    return FadeTransition(opacity: curved, child: child);
+  }
+}
+
+class _ContextMenuPositionDelegate extends SingleChildLayoutDelegate {
+  const _ContextMenuPositionDelegate({
+    required this.position,
+    required this.margin,
+  });
+
+  final Offset position;
+  final double margin;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.loose(
+        Size(
+          (constraints.maxWidth - margin * 2).clamp(0, double.infinity),
+          (constraints.maxHeight - margin * 2).clamp(0, double.infinity),
+        ),
+      );
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    var x = position.dx;
+    var y = position.dy;
+    if (x + childSize.width > size.width - margin) {
+      x = position.dx - childSize.width;
+    }
+    if (y + childSize.height > size.height - margin) {
+      y = position.dy - childSize.height;
+    }
+    final maxX = (size.width - childSize.width - margin).clamp(
+      margin,
+      double.infinity,
+    );
+    final maxY = (size.height - childSize.height - margin).clamp(
+      margin,
+      double.infinity,
+    );
+    return Offset(x.clamp(margin, maxX), y.clamp(margin, maxY));
+  }
+
+  @override
+  bool shouldRelayout(_ContextMenuPositionDelegate oldDelegate) =>
+      oldDelegate.position != position || oldDelegate.margin != margin;
+}
+
+class _ReaderContextMenuSurface extends StatelessWidget {
+  const _ReaderContextMenuSurface({
+    required this.entries,
+    required this.onSelect,
+  });
+
+  final List<ReaderContextMenuEntry> entries;
+  final ValueChanged<VoidCallback> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.readerColors;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Material(
+      type: MaterialType.transparency,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 196, maxWidth: 260),
+        child: IntrinsicWidth(
+          child: Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: c.surfaceElevated,
+              borderRadius: BorderRadius.circular(ReaderRadii.card),
+              border: Border.all(color: c.border, width: 1),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: dark ? 0.36 : 0.10),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
+                ),
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: dark ? 0.18 : 0.04),
+                  blurRadius: 3,
+                  offset: const Offset(0, 1),
+                ),
+              ],
+            ),
+            child: FocusTraversalGroup(
+              policy: OrderedTraversalPolicy(),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final entry in entries)
+                    switch (entry) {
+                      ReaderContextMenuDivider() => Container(
+                        height: 1,
+                        margin: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 4,
+                        ),
+                        color: c.borderSoft,
+                      ),
+                      ReaderContextMenuAction() => _ReaderContextMenuTile(
+                        action: entry,
+                        onSelect: () => onSelect(entry.onSelected),
+                      ),
+                    },
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ReaderContextMenuTile extends StatefulWidget {
+  const _ReaderContextMenuTile({required this.action, required this.onSelect});
+
+  final ReaderContextMenuAction action;
+  final VoidCallback onSelect;
+
+  @override
+  State<_ReaderContextMenuTile> createState() => _ReaderContextMenuTileState();
+}
+
+class _ReaderContextMenuTileState extends State<_ReaderContextMenuTile> {
+  bool _hovered = false;
+  bool _pressed = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.readerColors;
+    final touch = context.touch;
+    final enabled = widget.action.enabled;
+    final active = enabled && (_hovered || _pressed || _focused);
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: widget.action.label,
+      child: FocusableActionDetector(
+        enabled: enabled,
+        onShowFocusHighlight: (value) => setState(() => _focused = value),
+        shortcuts: const {
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        },
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              if (enabled) widget.onSelect();
+              return null;
+            },
+          ),
+        },
+        child: MouseRegion(
+          cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: enabled ? widget.onSelect : null,
+            onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
+            onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
+            onTapCancel: enabled ? () => setState(() => _pressed = false) : null,
+            child: Container(
+              height: touch ? 48 : 32,
+              padding: EdgeInsets.symmetric(horizontal: touch ? 14 : 10),
+              decoration: BoxDecoration(
+                color: active ? c.hoverBg : Colors.transparent,
+                borderRadius: BorderRadius.circular(ReaderRadii.control),
+                border: _focused ? Border.all(color: c.accent) : null,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    widget.action.icon,
+                    size: touch ? 16 : 14.5,
+                    color: !enabled
+                        ? c.textMuted
+                        : active
+                        ? c.textPrimary
+                        : c.textSecondary,
+                  ),
+                  SizedBox(width: touch ? 12 : 9),
+                  Flexible(
+                    child: Text(
+                      widget.action.label,
+                      style: uiText(
+                        enabled ? c.textPrimary : c.textMuted,
+                        size: touch ? 14 : 13,
+                        weight: FontWeight.w400,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                 ],
               ),
             ),

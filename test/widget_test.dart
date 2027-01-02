@@ -13,6 +13,7 @@ import 'package:eggplant_markdown/ui/widgets/outline_panel.dart';
 import 'package:eggplant_markdown/ui/widgets/reader_controls.dart';
 import 'package:eggplant_markdown/ui/widgets/source_viewer_bar.dart';
 import 'package:eggplant_markdown/ui/widgets/windows_title_bar.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -894,4 +895,425 @@ void main() {
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
   );
+
+  testWidgets(
+    'directory right-click menu reveals files and folders, copies paths, and toggles completion on macOS',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1240, 820);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({});
+
+      final workspace = _LocalMemoryWorkspace()
+        ..files.clear()
+        ..files.addAll({
+          'README.md': '# 首页',
+          'guides/intro.md': '# 快速开始',
+          'guides/tips.md': '# 进阶技巧',
+        });
+
+      String? copiedText;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copiedText = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+
+      final revealed = <String>[];
+      final reader = ReaderController(
+        await PersistenceStore.open(),
+        openFs: (_) => workspace,
+        revealFile: (path) async {
+          revealed.add(path);
+          return true;
+        },
+      );
+      addTearDown(reader.dispose);
+      await reader.openWorkspace(workspace.record);
+
+      await tester.pumpWidget(
+        EggplantMarkdown(
+          controller: reader,
+          webViewBuilder: (_) => const Center(child: Text('WebView stub')),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Future<void> rightClick(Finder target) async {
+        final center = tester.getCenter(target);
+        final gesture = await tester.startGesture(
+          center,
+          kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryMouseButton,
+        );
+        await gesture.up();
+        await tester.pumpAndSettle();
+      }
+
+      final fileItem = find.descendant(
+        of: find.byType(DirectoryPanel),
+        matching: find.text('快速开始'),
+      );
+      await rightClick(fileItem);
+      expect(find.text('在访达中显示'), findsOneWidget);
+      expect(find.text('复制路径'), findsOneWidget);
+      expect(find.text('复制相对路径'), findsOneWidget);
+      expect(find.text('刷新'), findsOneWidget);
+      expect(find.text('标记为已读'), findsNothing);
+      expect(find.text('取消已读'), findsNothing);
+      expect(find.text('在 GitHub 中打开'), findsNothing);
+
+      await tester.tap(find.text('在访达中显示'));
+      await tester.pumpAndSettle();
+      expect(find.text('在访达中显示'), findsNothing);
+      expect(revealed, ['/books/learn-blood/guides/intro.md']);
+
+      await rightClick(fileItem);
+      await tester.tap(find.text('复制路径'));
+      await tester.pumpAndSettle();
+      expect(copiedText, '/books/learn-blood/guides/intro.md');
+      expect(reader.message, '已复制路径');
+
+      await rightClick(fileItem);
+      await tester.tap(find.text('复制相对路径'));
+      await tester.pumpAndSettle();
+      expect(copiedText, 'guides/intro.md');
+      expect(reader.message, '已复制相对路径');
+
+      await rightClick(fileItem);
+      expect(find.text('复制相对路径'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('复制相对路径'), findsNothing);
+
+      final folderItem = find.descendant(
+        of: find.byType(DirectoryPanel),
+        matching: find.text('guides'),
+      );
+      await rightClick(folderItem);
+      expect(find.text('在访达中显示'), findsOneWidget);
+      expect(find.text('复制路径'), findsOneWidget);
+      expect(find.text('复制相对路径'), findsOneWidget);
+      expect(find.text('刷新'), findsOneWidget);
+      expect(find.text('标记为已读'), findsNothing);
+      expect(find.text('取消已读'), findsNothing);
+
+      await tester.tap(find.text('在访达中显示'));
+      await tester.pumpAndSettle();
+      expect(revealed.last, '/books/learn-blood/guides');
+      reader.dismissStatus();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  testWidgets(
+    'directory right-click menu uses Explorer label on Windows',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1240, 820);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({});
+
+      final workspace = _LocalMemoryWorkspace()
+        ..files.clear()
+        ..files.addAll({'README.md': '# Windows Home'});
+
+      final revealed = <String>[];
+      final reader = ReaderController(
+        await PersistenceStore.open(),
+        openFs: (_) => workspace,
+        revealFile: (path) async {
+          revealed.add(path);
+          return true;
+        },
+      );
+      addTearDown(reader.dispose);
+      await reader.openWorkspace(workspace.record);
+
+      await tester.pumpWidget(
+        EggplantMarkdown(
+          controller: reader,
+          webViewBuilder: (_) => const Center(child: Text('WebView stub')),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final item = find.descendant(
+        of: find.byType(DirectoryPanel),
+        matching: find.text('Windows Home'),
+      );
+      final gesture = await tester.startGesture(
+        tester.getCenter(item),
+        kind: PointerDeviceKind.mouse,
+        buttons: kSecondaryMouseButton,
+      );
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(find.text('在文件资源管理器中显示'), findsOneWidget);
+      expect(find.text('在访达中显示'), findsNothing);
+      await tester.tap(find.text('在文件资源管理器中显示'));
+      await tester.pumpAndSettle();
+      expect(revealed, ['/books/learn-blood/README.md']);
+      reader.dismissStatus();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
+    'directory context menu dismisses on responsive resize, supports keyboard activation, and applies advertised completion state',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1240, 820);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({});
+
+      final workspace = _LocalMemoryWorkspace()
+        ..files.clear()
+        ..files.addAll({
+          'README.md': '# 首页',
+          'guides/intro.md': '# 快速开始',
+        });
+
+      String? copiedText;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copiedText = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+
+      final reader = ReaderController(
+        await PersistenceStore.open(),
+        openFs: (_) => workspace,
+        revealFile: (_) async => true,
+      );
+      addTearDown(reader.dispose);
+      await reader.openWorkspace(workspace.record);
+
+      await tester.pumpWidget(
+        EggplantMarkdown(
+          controller: reader,
+          webViewBuilder: (_) => const Center(child: Text('WebView stub')),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Future<void> rightClick(Finder target) async {
+        final gesture = await tester.startGesture(
+          tester.getCenter(target),
+          kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryMouseButton,
+        );
+        await gesture.up();
+        await tester.pumpAndSettle();
+      }
+
+      final fileItem = find.descendant(
+        of: find.byType(DirectoryPanel),
+        matching: find.text('快速开始'),
+      );
+
+      // Keyboard ArrowDown + Enter activates menu item cleanly.
+      await rightClick(fileItem);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(copiedText, 'guides/intro.md');
+      expect(find.text('复制相对路径'), findsNothing);
+
+      // Resizing below 1024dp disposes the sidebar and dismisses the open menu cleanly.
+      await rightClick(fileItem);
+      expect(find.text('在访达中显示'), findsOneWidget);
+      tester.view.physicalSize = const Size(820, 900);
+      await tester.pumpAndSettle();
+      expect(find.text('在访达中显示'), findsNothing);
+      reader.dismissStatus();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+
+  testWidgets(
+    'phone drawer long-press opens directory actions and closes drawer so status feedback stays visible',
+    (tester) async {
+      String? copiedText;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copiedText = (call.arguments as Map)['text'] as String?;
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+
+      final reader = await mount(tester, const Size(390, 844));
+      await tester.tap(button('目录'));
+      await tester.pumpAndSettle();
+      final item = find.descendant(
+        of: find.byType(DirectoryPanel),
+        matching: find.text('下载'),
+      );
+      await tester.longPress(item);
+      await tester.pumpAndSettle();
+
+      expect(find.text('复制相对路径'), findsOneWidget);
+      expect(find.text('刷新'), findsOneWidget);
+      expect(find.text('标记为已读'), findsNothing);
+      expect(find.text('取消已读'), findsNothing);
+      expect(find.text('在访达中显示'), findsNothing);
+      final menuTileSize = tester.getSize(
+        find.ancestor(
+          of: find.text('刷新'),
+          matching: find.byType(GestureDetector),
+        ).first,
+      );
+      expect(menuTileSize.height, greaterThanOrEqualTo(48));
+
+      await tester.tap(find.text('复制相对路径'));
+      await tester.pumpAndSettle();
+      expect(copiedText, '08-download/README.md');
+      expect(find.byType(DirectoryPanel), findsNothing);
+      expect(find.text('已复制相对路径'), findsOneWidget);
+
+      await tester.tap(button('目录'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.descendant(of: find.byType(DirectoryPanel), matching: button('刷新')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(DirectoryPanel), findsNothing);
+      expect(find.text('已刷新目录和文档'), findsOneWidget);
+      reader.dismissStatus();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'directory panel refresh menu and header button discover new files and reload content',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1240, 820);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      SharedPreferences.setMockInitialValues({});
+
+      final workspace = _LocalMemoryWorkspace()
+        ..files.clear()
+        ..files.addAll({
+          'README.md': '# 首页',
+          'guides/intro.md': '# 快速开始',
+        });
+
+      final reader = ReaderController(
+        await PersistenceStore.open(),
+        openFs: (_) => workspace,
+      );
+      addTearDown(reader.dispose);
+      await reader.openWorkspace(workspace.record);
+
+      await tester.pumpWidget(
+        EggplantMarkdown(
+          controller: reader,
+          webViewBuilder: (_) => const SizedBox.expand(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Future<void> rightClickAt(Offset position) async {
+        final gesture = await tester.startGesture(
+          position,
+          kind: PointerDeviceKind.mouse,
+          buttons: kSecondaryMouseButton,
+        );
+        await gesture.up();
+        await tester.pumpAndSettle();
+      }
+
+      // 1. Add a new file externally and refresh via node right-click menu.
+      workspace.files['guides/new-doc.md'] = '# 新增文档';
+      final folderItem = find.descendant(
+        of: find.byType(DirectoryPanel),
+        matching: find.text('guides'),
+      );
+      await rightClickAt(tester.getCenter(folderItem));
+      expect(find.text('刷新'), findsOneWidget);
+
+      await tester.tap(find.text('刷新'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(DirectoryPanel),
+          matching: find.text('新增文档'),
+        ),
+        findsOneWidget,
+      );
+      expect(reader.message, '已刷新目录和文档');
+
+      // 2. Add another file and refresh via empty-area right-click menu.
+      workspace.files['guides/empty-click.md'] = '# 空白处刷新';
+      final panelRect = tester.getRect(find.byType(DirectoryPanel));
+      await rightClickAt(Offset(panelRect.center.dx, panelRect.bottom - 40));
+      expect(find.text('刷新'), findsOneWidget);
+      expect(find.text('复制相对路径'), findsNothing);
+
+      await tester.tap(find.text('刷新'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(DirectoryPanel),
+          matching: find.text('空白处刷新'),
+        ),
+        findsOneWidget,
+      );
+
+      // 3. Update current file content and refresh via header refresh button.
+      workspace.files['README.md'] = '# 更新后的首页';
+      await tester.tap(button('刷新'));
+      await tester.pumpAndSettle();
+      expect(reader.title, '更新后的首页');
+      expect(reader.content, '# 更新后的首页');
+      reader.dismissStatus();
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+  );
+}
+
+class _LocalMemoryWorkspace extends MemoryWorkspace {
+  @override
+  bool get supportsLocalPath => true;
+
+  @override
+  Future<String?> resolveLocalPath(String relPath) async =>
+      '${record.location}/$relPath';
 }

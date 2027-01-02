@@ -26,12 +26,14 @@ class FlutterWindow : public Win32Window {
 
  private:
   void SetUpTitleBar();
+  void SetUpStorageChannel();
   static LRESULT CALLBACK ViewProc(HWND view, UINT message, WPARAM wparam,
                                    LPARAM lparam, UINT_PTR id, DWORD_PTR data);
   LRESULT HitTest(POINT point);
   void SetMaximizeHover(bool hovered);
 
   std::unique_ptr<flutter::MethodChannel<>> window_channel_;
+  std::unique_ptr<flutter::MethodChannel<>> storage_channel_;
   RECT drag_area_{};
   int maximize_left_inset_ = 0;
   int maximize_right_inset_ = 0;

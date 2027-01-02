@@ -103,7 +103,7 @@ class MainFlutterWindow: NSWindow {
         if current is WKWebView {
           let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
           let modifiers = event.modifierFlags.intersection([.command, .control, .option])
-          if event.keyCode == 53 || (modifiers == .command && ["f", "[", "]", "\\", "=", "+", "-", "0"].contains(key)) {
+          if event.keyCode == 53 || (modifiers == .command && ["f", "r", "[", "]", "\\", "=", "+", "-", "0"].contains(key)) {
             shortcuts.invokeMethod("key", arguments: event.keyCode == 53 ? "escape" : key)
             return
           }
@@ -182,6 +182,14 @@ class MainFlutterWindow: NSWindow {
       }
       do {
         switch call.method {
+        case "revealInFileManager":
+          let url = URL(fileURLWithPath: path)
+          guard FileManager.default.fileExists(atPath: url.path) else {
+            result(false)
+            return
+          }
+          NSWorkspace.shared.activateFileViewerSelecting([url])
+          result(true)
         case "bookmark":
           try saveBookmark(URL(fileURLWithPath: path))
           result(nil)
